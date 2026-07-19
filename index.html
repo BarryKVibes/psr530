@@ -3,7 +3,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>PSR-530 Stage Engine</title>
+    <title>Yamaha GM/XG Voice Selector</title>
     <style>
         :root { --bg-color: #2b323c; --surface-color: #1e232a; --primary-color: #ff9f1c; --text-color: #ffffff; --text-muted: #a3b1c6; }
         body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Arial, sans-serif; background-color: var(--bg-color); color: var(--text-color); margin: 0; padding: 0; display: flex; flex-direction: column; height: 100vh; overflow: hidden; }
@@ -29,715 +29,763 @@
     </style>
 </head>
 <body>
-    <header>
-        <h1>PSR-530 Stage Engine</h1>
-        <div class="midi-controls">
-            <label for="midi-out">MIDI Out:</label>
-            <select id="midi-out"><option>Scanning Ports...</option></select>
-        </div>
-    </header>
-    <div class="main-container">
-        <nav id="category-list"></nav>
-        <div class="content">
-            <div class="search-container"><input type="text" id="search-bar" placeholder="Search stage sounds..." oninput="handleSearch()"></div>
-            <div class="voice-grid" id="voice-grid"></div>
-        </div>
-    </div>
+    <header>
+        <h1>Yamaha GM/XG Voice Selector</h1>
+        <div class="midi-controls">
+            <!-- Dropdown selector for routing MIDI patches to specific destination channels -->
+            <div style="display: flex; align-items: center; gap: 6px; margin-right: 8px;">
+                <label for="midi-channel" style="font-size: 0.9rem; color: var(--text-muted);">Channel:</label>
+                <select id="midi-channel" style="padding: 6px 10px; border-radius: 6px; background: var(--surface-color); color: #fff;">
+                    <option value="0" selected>1</option>
+                    <option value="1">2</option>
+                    <option value="2">3</option>
+                    <option value="3">4</option>
+                    <option value="4">5</option>
+                    <option value="5">6</option>
+                    <option value="6">7</option>
+                    <option value="7">8</option>
+                    <option value="8">9</option>
+                    <option value="9">10 (Drums)</option>
+                    <option value="10">11</option>
+                    <option value="11">12</option>
+                    <option value="12">13</option>
+                    <option value="13">14</option>
+                    <option value="14">15</option>
+                    <option value="15">16</option>
+                </select>
+            </div>
+
+            <!-- Emergency Stage Control for instantly silencing all hanging notes -->
+            <button id="panic-btn" onclick="sendMIDIPanic()" style="background: #ff4a4a; color: #fff; border: none; padding: 8px 14px; border-radius: 6px; font-size: 0.85rem; font-weight: bold; cursor: pointer; text-transform: uppercase; letter-spacing: 0.5px; margin-right: 10px; transition: background 0.1s;">Panic</button>
+
+            <!-- Dropdown selector for targeting active hardware interface output ports -->
+            <label for="midi-out">MIDI Out:</label>
+            <select id="midi-out"><option>Scanning Ports...</option></select>
+        </div>
+    </header>
+
+
+
+    <div class="main-container">
+        <!-- Sidebar container for instrument category navigation buttons -->
+        <nav id="category-list"></nav>
+        
+        <!-- Main display zone for voice selection grid and live search queries -->
+        <div class="content">
+            <div class="search-container">
+                <input type="text" id="search-bar" placeholder="Search stage sounds..." oninput="handleSearch()">
+            </div>
+            <!-- Main display zone for voice selection grid and live search queries -->
+            <div class="voice-grid" id="voice-grid"></div>
+            
+            <!-- Spacing spacer element to prevent voice cards from hiding behind monitor box -->
+            <div style="height: 180px; flex-shrink: 0;"></div>
+            
+            <!-- Permanently anchored live MIDI telemetry monitoring terminal panel wrapper -->
+            <div id="midi-monitor" style="position: fixed; bottom: 0; right: 0; left: 220px; height: 160px; background: #15191f; border-top: 2px solid #323b49; padding: 15px 25px; font-family: monospace; font-size: 0.85rem; color: #a3b1c6; z-index: 9999; display: flex; flex-direction: column; box-sizing: border-box;">
+                <!-- Header control container bar for title elements and collapse buttons -->
+                <div style="display: flex; justify-content: space-between; align-items: center; border-bottom: 1px solid #323b49; padding-bottom: 8px; margin-bottom: 8px; flex-shrink: 0;">
+                    <div style="color: var(--primary-color); font-weight: bold; text-transform: uppercase; letter-spacing: 0.5px;">Live MIDI Out Monitor</div>
+                    <button id="monitor-toggle-btn" onclick="toggleMonitorVisibility()" style="background: var(--surface-color); color: #fff; border: 1px solid #4a5568; padding: 5px 12px; border-radius: 4px; font-size: 0.75rem; cursor: pointer; text-transform: uppercase; letter-spacing: 0.5px; font-family: sans-serif;">Hide Monitor</button>
+                </div>
+                
+                <!-- Scrollable interior text logging stream area block -->
+                <div id="monitor-log-stream" style="flex: 1; overflow-y: auto; line-height: 1.5; padding-right: 5px;">
+                    <div id="monitor-log" style="color: #637381;">System initialized. Awaiting program change transmission sequence...</div>
+                </div>
+            </div>
+        </div>
+    </div>
+
     <script>
-        let voiceData = [
-            { cat: "Piano", num: 1, msb: 0, lsb: 112, pc: 0, name: "Grand Piano" },
-            { cat: "Piano", num: 2, msb: 0, lsb: 112, pc: 1, name: "BrightPiano" },
-            { cat: "Piano", num: 3, msb: 0, lsb: 112, pc: 3, name: "Honky Tonk" },
-            { cat: "Piano", num: 4, msb: 0, lsb: 112, pc: 2, name: "Midi Grand" },
-            { cat: "Piano", num: 5, msb: 0, lsb: 113, pc: 2, name: "CP 80" },
-            { cat: "Piano", num: 6, msb: 0, lsb: 114, pc: 4, name: "Galaxy EP" },
-            { cat: "Piano", num: 7, msb: 0, lsb: 112, pc: 5, name: "DX Modern" },
-            { cat: "Piano", num: 8, msb: 0, lsb: 112, pc: 4, name: "Funk EP" },
-            { cat: "Piano", num: 9, msb: 0, lsb: 115, pc: 5, name: "Modern EP" },
-            { cat: "Piano", num: 10, msb: 0, lsb: 113, pc: 5, name: "Hyper Tines" },
-            { cat: "Piano", num: 11, msb: 0, lsb: 116, pc: 5, name: "New Tines" },
-            { cat: "Piano", num: 12, msb: 0, lsb: 114, pc: 5, name: "Venus EP" },
-            { cat: "Piano", num: 13, msb: 0, lsb: 113, pc: 4, name: "Tremolo EP" },
-            { cat: "Piano", num: 14, msb: 0, lsb: 114, pc: 2, name: "Rock Piano" },
-            { cat: "Piano", num: 15, msb: 0, lsb: 112, pc: 7, name: "Clavi" },
-            { cat: "Piano", num: 16, msb: 0, lsb: 113, pc: 7, name: "Wah Clavi" },
-            { cat: "Piano", num: 17, msb: 0, lsb: 112, pc: 6, name: "Harpsichord" },
-            { cat: "Piano", num: 18, msb: 0, lsb: 113, pc: 6, name: "GrandHarpsi" },
-            { cat: "Chromatic Percussion", num: 19, msb: 0, lsb: 112, pc: 11, name: "Vibraphone" },
-            { cat: "Chromatic Percussion", num: 20, msb: 0, lsb: 113, pc: 11, name: "Jazz Vibes" },
-            { cat: "Chromatic Percussion", num: 21, msb: 0, lsb: 112, pc: 12, name: "Marimba" },
-            { cat: "Chromatic Percussion", num: 22, msb: 0, lsb: 112, pc: 13, name: "Xylophone" },
-            { cat: "Chromatic Percussion", num: 23, msb: 0, lsb: 112, pc: 114, name: "Steel Drums" },
-            { cat: "Chromatic Percussion", num: 24, msb: 0, lsb: 112, pc: 8, name: "Celesta" },
-            { cat: "Chromatic Percussion", num: 25, msb: 0, lsb: 112, pc: 9, name: "Glocken" },
-            { cat: "Chromatic Percussion", num: 26, msb: 0, lsb: 112, pc: 10, name: "Music Box" },
-            { cat: "Chromatic Percussion", num: 27, msb: 0, lsb: 112, pc: 14, name: "TubularBells" },
-            { cat: "Chromatic Percussion", num: 28, msb: 0, lsb: 112, pc: 108, name: "Kalimba" },
-            { cat: "Chromatic Percussion", num: 29, msb: 0, lsb: 112, pc: 47, name: "Timpani" },
-            { cat: "Chromatic Percussion", num: 30, msb: 0, lsb: 112, pc: 15, name: "Dulcimer" },
-            { cat: "Organ", num: 31, msb: 0, lsb: 112, pc: 16, name: "Jazz Organ1" },
-            { cat: "Organ", num: 32, msb: 0, lsb: 113, pc: 16, name: "Jazz Organ2" },
-            { cat: "Organ", num: 33, msb: 0, lsb: 112, pc: 17, name: "Click Organ" },
-            { cat: "Organ", num: 34, msb: 0, lsb: 113, pc: 17, name: "Dance Organ" },
-            { cat: "Organ", num: 35, msb: 0, lsb: 115, pc: 16, name: "Drawbar Org" },
-            { cat: "Organ", num: 36, msb: 0, lsb: 115, pc: 17, name: "Mellow Draw" },
-            { cat: "Organ", num: 37, msb: 0, lsb: 116, pc: 16, name: "Bright Draw" },
-            { cat: "Organ", num: 38, msb: 0, lsb: 112, pc: 18, name: "Rock Organ1" },
-            { cat: "Organ", num: 39, msb: 0, lsb: 113, pc: 18, name: "Rock Organ2" },
-            { cat: "Organ", num: 40, msb: 0, lsb: 114, pc: 18, name: "Purple Org" },
-            { cat: "Organ", num: 41, msb: 0, lsb: 116, pc: 17, name: "60’s Organ" },
-            { cat: "Organ", num: 42, msb: 0, lsb: 117, pc: 17, name: "Blues Organ" },
-            { cat: "Organ", num: 43, msb: 0, lsb: 117, pc: 16, name: "16+1 Organ" },
-            { cat: "Organ", num: 44, msb: 0, lsb: 118, pc: 16, name: "16+2 Organ" },
-            { cat: "Organ", num: 45, msb: 0, lsb: 119, pc: 16, name: "16+4 Organ" },
-            { cat: "Organ", num: 46, msb: 0, lsb: 118, pc: 17, name: "Elec.Organ" },
-            { cat: "Organ", num: 47, msb: 0, lsb: 114, pc: 16, name: "TheatreOrg1" },
-            { cat: "Organ", num: 48, msb: 0, lsb: 114, pc: 17, name: "TheatreOrg2" },
-            { cat: "Organ", num: 49, msb: 0, lsb: 112, pc: 19, name: "Pipe Organ" },
-            { cat: "Organ", num: 50, msb: 0, lsb: 113, pc: 19, name: "ChapelOrgan" },
-            { cat: "Organ", num: 51, msb: 0, lsb: 112, pc: 20, name: "Reed Organ" },
-            { cat: "Organ", num: 52, msb: 0, lsb: 113, pc: 21, name: "Trad. Accrd" },
-            { cat: "Organ", num: 53, msb: 0, lsb: 112, pc: 21, name: "Musette" },
-            { cat: "Organ", num: 54, msb: 0, lsb: 112, pc: 23, name: "Tango Accrd" },
-            { cat: "Organ", num: 55, msb: 0, lsb: 113, pc: 23, name: "Bandoneon" },
-            { cat: "Organ", num: 56, msb: 0, lsb: 114, pc: 21, name: "Soft Accrd" },
-            { cat: "Organ", num: 57, msb: 0, lsb: 112, pc: 22, name: "Harmonica" },
-            { cat: "Guitar", num: 58, msb: 0, lsb: 112, pc: 24, name: "Classic Gtr" },
-            { cat: "Guitar", num: 59, msb: 0, lsb: 113, pc: 24, name: "Spanish Gtr" },
-            { cat: "Guitar", num: 60, msb: 0, lsb: 112, pc: 25, name: "Folk Guitar" },
-            { cat: "Guitar", num: 61, msb: 0, lsb: 113, pc: 25, name: "12StrGuitar" },
-            { cat: "Guitar", num: 62, msb: 0, lsb: 112, pc: 26, name: "Jazz Guitar" },
-            { cat: "Guitar", num: 63, msb: 0, lsb: 113, pc: 26, name: "Octave Gtr" },
-            { cat: "Guitar", num: 64, msb: 0, lsb: 114, pc: 26, name: "HawaiianGtr" },
-            { cat: "Guitar", num: 65, msb: 0, lsb: 112, pc: 27, name: "CleanGuitar" },
-            { cat: "Guitar", num: 66, msb: 0, lsb: 113, pc: 27, name: "Tremolo Gtr" },
-            { cat: "Guitar", num: 67, msb: 0, lsb: 114, pc: 27, name: "Slap Guitar" },
-            { cat: "Guitar", num: 68, msb: 0, lsb: 113, pc: 28, name: "Funk Guitar" },
-            { cat: "Guitar", num: 69, msb: 0, lsb: 112, pc: 28, name: "MutedGuitar" },
-            { cat: "Guitar", num: 70, msb: 0, lsb: 113, pc: 29, name: "FeedbackGtr" },
-            { cat: "Guitar", num: 71, msb: 0, lsb: 112, pc: 29, name: "Overdrive" },
-            { cat: "Guitar", num: 72, msb: 0, lsb: 112, pc: 30, name: "Distortion" },
-            { cat: "Guitar", num: 73, msb: 0, lsb: 115, pc: 27, name: "PedalSteel" },
-            { cat: "Bass", num: 74, msb: 0, lsb: 112, pc: 32, name: "Aco.Bass" },
-            { cat: "Bass", num: 75, msb: 0, lsb: 114, pc: 32, name: "Bass&Cymbal" },
-            { cat: "Bass", num: 76, msb: 0, lsb: 112, pc: 33, name: "FingerBass" },
-            { cat: "Bass", num: 77, msb: 0, lsb: 112, pc: 34, name: "Pick Bass" },
-            { cat: "Bass", num: 78, msb: 0, lsb: 112, pc: 35, name: "Fretless" },
-            { cat: "Bass", num: 79, msb: 0, lsb: 113, pc: 35, name: "Jaco Bass" },
-            { cat: "Bass", num: 80, msb: 0, lsb: 119, pc: 17, name: "Organ Bass" },
-            { cat: "Bass", num: 81, msb: 0, lsb: 112, pc: 36, name: "Slap Bass" },
-            { cat: "Bass", num: 82, msb: 0, lsb: 112, pc: 37, name: "Funk Bass" },
-            { cat: "Bass", num: 83, msb: 0, lsb: 113, pc: 36, name: "Fusion Bass" },
-            { cat: "Bass", num: 84, msb: 0, lsb: 112, pc: 38, name: "Synth Bass" },
-            { cat: "Bass", num: 85, msb: 0, lsb: 112, pc: 39, name: "Analog Bass" },
-            { cat: "Bass", num: 86, msb: 0, lsb: 113, pc: 39, name: "Dance Bass" },
-            { cat: "Bass", num: 87, msb: 0, lsb: 113, pc: 38, name: "Hi Q Bass" },
-            { cat: "Bass", num: 88, msb: 0, lsb: 114, pc: 38, name: "Rave Bass" },
-            { cat: "Solo Strings", num: 89, msb: 0, lsb: 112, pc: 40, name: "Solo Violin" },
-            { cat: "Solo Strings", num: 90, msb: 0, lsb: 113, pc: 40, name: "Soft Violin" },
-            { cat: "Solo Strings", num: 91, msb: 0, lsb: 112, pc: 110, name: "Fiddle" },
-            { cat: "Solo Strings", num: 92, msb: 0, lsb: 112, pc: 41, name: "Viola" },
-            { cat: "Solo Strings", num: 93, msb: 0, lsb: 112, pc: 42, name: "Cello" },
-            { cat: "Solo Strings", num: 94, msb: 0, lsb: 112, pc: 43, name: "Contrabass" },
-            { cat: "Solo Strings", num: 95, msb: 0, lsb: 112, pc: 46, name: "Harp" },
-            { cat: "Solo Strings", num: 96, msb: 0, lsb: 113, pc: 46, name: "Hackbrett" },
-            { cat: "Solo Strings", num: 97, msb: 0, lsb: 112, pc: 106, name: "Shamisen" },
-            { cat: "Solo Strings", num: 98, msb: 0, lsb: 112, pc: 107, name: "Koto" },
-            { cat: "Solo Strings", num: 99, msb: 0, lsb: 112, pc: 104, name: "Sitar" },
-            { cat: "Solo Strings", num: 100, msb: 0, lsb: 112, pc: 105, name: "Banjo" },
-            { cat: "Ensemble", num: 101, msb: 0, lsb: 112, pc: 48, name: "Strings" },
-            { cat: "Ensemble", num: 102, msb: 0, lsb: 113, pc: 48, name: "OrchStrings" },
-            { cat: "Ensemble", num: 103, msb: 0, lsb: 114, pc: 48, name: "Symphon. Str" },
-            { cat: "Ensemble", num: 104, msb: 0, lsb: 113, pc: 49, name: "SlowStrings" },
-            { cat: "Ensemble", num: 105, msb: 0, lsb: 114, pc: 49, name: "Str.Quartet" },
-            { cat: "Ensemble", num: 106, msb: 0, lsb: 115, pc: 48, name: "ConcertoStr" },
-            { cat: "Ensemble", num: 107, msb: 0, lsb: 115, pc: 49, name: "MarcatoStrs" },
-            { cat: "Ensemble", num: 108, msb: 0, lsb: 112, pc: 49, name: "ChamberStrs" },
-            { cat: "Ensemble", num: 109, msb: 0, lsb: 112, pc: 44, name: "TremoloStrs" },
-            { cat: "Ensemble", num: 110, msb: 0, lsb: 112, pc: 45, name: "PizzStrings" },
-            { cat: "Ensemble", num: 111, msb: 0, lsb: 112, pc: 50, name: "Syn Strings" },
-            { cat: "Ensemble", num: 112, msb: 0, lsb: 112, pc: 51, name: "Analog Strs" },
-            { cat: "Ensemble", num: 113, msb: 0, lsb: 112, pc: 52, name: "Choir" },
-            { cat: "Ensemble", num: 114, msb: 0, lsb: 112, pc: 54, name: "Air Choir" },
-            { cat: "Ensemble", num: 115, msb: 0, lsb: 113, pc: 52, name: "Vocal Ensbl" },
-            { cat: "Ensemble", num: 116, msb: 0, lsb: 112, pc: 53, name: "Vox Humana" },
-            { cat: "Ensemble", num: 117, msb: 0, lsb: 113, pc: 53, name: "Gothic Vox" },
-            { cat: "Ensemble", num: 118, msb: 0, lsb: 112, pc: 55, name: "Orch.Hit" },
-            { cat: "Solo Brass", num: 119, msb: 0, lsb: 112, pc: 56, name: "SoloTrumpet" },
-            { cat: "Solo Brass", num: 120, msb: 0, lsb: 114, pc: 56, name: "SoftTrumpet" },
-            { cat: "Solo Brass", num: 121, msb: 0, lsb: 113, pc: 56, name: "Flugel Horn" },
-            { cat: "Solo Brass", num: 122, msb: 0, lsb: 112, pc: 59, name: "Muted Trp" },
-            { cat: "Solo Brass", num: 123, msb: 0, lsb: 112, pc: 57, name: "Trombone" },
-            { cat: "Solo Brass", num: 124, msb: 0, lsb: 114, pc: 57, name: "MelTrombone" },
-            { cat: "Solo Brass", num: 125, msb: 0, lsb: 112, pc: 60, name: "French Horn" },
-            { cat: "Solo Brass", num: 126, msb: 0, lsb: 112, pc: 58, name: "Tuba" },
-            { cat: "Brass Ensemble", num: 127, msb: 0, lsb: 113, pc: 61, name: "BigBandBrs" },
-            { cat: "Brass Ensemble", num: 128, msb: 0, lsb: 112, pc: 61, name: "BrasSection" },
-            { cat: "Brass Ensemble", num: 129, msb: 0, lsb: 116, pc: 61, name: "MellowBrass" },
-            { cat: "Brass Ensemble", num: 130, msb: 0, lsb: 117, pc: 61, name: "Small Brass" },
-            { cat: "Brass Ensemble", num: 131, msb: 0, lsb: 118, pc: 61, name: "Pop Brass" },
-            { cat: "Brass Ensemble", num: 132, msb: 0, lsb: 119, pc: 61, name: "MellowHorns" },
-            { cat: "Brass Ensemble", num: 133, msb: 0, lsb: 113, pc: 59, name: "BallroomBrs" },
-            { cat: "Brass Ensemble", num: 134, msb: 0, lsb: 114, pc: 61, name: "Full Horns" },
-            { cat: "Brass Ensemble", num: 135, msb: 0, lsb: 115, pc: 61, name: "High Brass" },
-            { cat: "Brass Ensemble", num: 136, msb: 0, lsb: 113, pc: 57, name: "Trb.Section" },
-            { cat: "Brass Ensemble", num: 137, msb: 0, lsb: 112, pc: 62, name: "Synth Brass" },
-            { cat: "Brass Ensemble", num: 138, msb: 0, lsb: 112, pc: 63, name: "Analog Brs" },
-            { cat: "Brass Ensemble", num: 139, msb: 0, lsb: 113, pc: 62, name: "Jump Brass" },
-            { cat: "Brass Ensemble", num: 140, msb: 0, lsb: 114, pc: 62, name: "TechnoBrass" },
-            { cat: "Reed", num: 141, msb: 0, lsb: 112, pc: 64, name: "Soprano Sax" },
-            { cat: "Reed", num: 142, msb: 0, lsb: 112, pc: 65, name: "Alto Sax" },
-            { cat: "Reed", num: 143, msb: 0, lsb: 113, pc: 65, name: "BreathyAlto" },
-            { cat: "Reed", num: 144, msb: 0, lsb: 112, pc: 66, name: "Tenor Sax" },
-            { cat: "Reed", num: 145, msb: 0, lsb: 114, pc: 66, name: "BreathTenor" },
-            { cat: "Reed", num: 146, msb: 0, lsb: 112, pc: 67, name: "BaritoneSax" },
-            { cat: "Reed", num: 147, msb: 0, lsb: 116, pc: 66, name: "Sax Section" },
-            { cat: "Reed", num: 148, msb: 0, lsb: 112, pc: 71, name: "Clarinet" },
-            { cat: "Reed", num: 149, msb: 0, lsb: 113, pc: 71, name: "MelClarinet" },
-            { cat: "Reed", num: 150, msb: 0, lsb: 113, pc: 66, name: "WoodwindEns" },
-            { cat: "Reed", num: 151, msb: 0, lsb: 115, pc: 66, name: "Brass Combo" },
-            { cat: "Reed", num: 152, msb: 0, lsb: 112, pc: 68, name: "Oboe" },
-            { cat: "Reed", num: 153, msb: 0, lsb: 112, pc: 69, name: "EnglishHorn" },
-            { cat: "Reed", num: 154, msb: 0, lsb: 112, pc: 70, name: "Bassoon" },
-            { cat: "Reed", num: 155, msb: 0, lsb: 112, pc: 109, name: "Bagpipe" },
-            { cat: "Pipe", num: 156, msb: 0, lsb: 112, pc: 73, name: "Flute" },
-            { cat: "Pipe", num: 157, msb: 0, lsb: 112, pc: 75, name: "Pan Flute" },
-            { cat: "Pipe", num: 158, msb: 0, lsb: 112, pc: 72, name: "Piccolo" },
-            { cat: "Pipe", num: 159, msb: 0, lsb: 113, pc: 73, name: "EthnicFlute" },
-            { cat: "Pipe", num: 160, msb: 0, lsb: 112, pc: 77, name: "Shakuhachi" },
-            { cat: "Pipe", num: 161, msb: 0, lsb: 112, pc: 78, name: "Whistle" },
-            { cat: "Pipe", num: 162, msb: 0, lsb: 112, pc: 74, name: "Recorder" },
-            { cat: "Pipe", num: 163, msb: 0, lsb: 112, pc: 79, name: "Ocarina" },
-            { cat: "Synth Lead", num: 164, msb: 0, lsb: 112, pc: 80, name: "Square Lead" },
-            { cat: "Synth Lead", num: 165, msb: 0, lsb: 112, pc: 81, name: "Saw.Lead" },
-            { cat: "Synth Lead", num: 166, msb: 0, lsb: 113, pc: 81, name: "Big Lead" },
-            { cat: "Synth Lead", num: 167, msb: 0, lsb: 112, pc: 98, name: "Stardust" },
-            { cat: "Synth Lead", num: 168, msb: 0, lsb: 114, pc: 81, name: "Blaster" },
-            { cat: "Synth Lead", num: 169, msb: 0, lsb: 115, pc: 81, name: "Analogon" },
-            { cat: "Synth Lead", num: 170, msb: 0, lsb: 113, pc: 80, name: "Vintage Ld" },
-            { cat: "Synth Lead", num: 171, msb: 0, lsb: 113, pc: 98, name: "Sun Bell" },
-            { cat: "Synth Lead", num: 172, msb: 0, lsb: 112, pc: 83, name: "Aero Lead" },
-            { cat: "Synth Lead", num: 173, msb: 0, lsb: 116, pc: 81, name: "Fire Wire" },
-            { cat: "Synth Lead", num: 174, msb: 0, lsb: 114, pc: 80, name: "Mini Lead" },
-            { cat: "Synth Lead", num: 175, msb: 0, lsb: 115, pc: 80, name: "Vinylead" },
-            { cat: "Synth Lead", num: 176, msb: 0, lsb: 117, pc: 81, name: "Warp" },
-            { cat: "Synth Lead", num: 177, msb: 0, lsb: 116, pc: 80, name: "Hi Bias" },
-            { cat: "Synth Lead", num: 178, msb: 0, lsb: 117, pc: 80, name: "Meta Wood" },
-            { cat: "Synth Lead", num: 179, msb: 0, lsb: 118, pc: 80, name: "Tiny Lead" },
-            { cat: "Synth Lead", num: 180, msb: 0, lsb: 118, pc: 81, name: "Sub Aqua" },
-            { cat: "Synth Lead", num: 181, msb: 0, lsb: 119, pc: 81, name: "Fargo" },
-            { cat: "Synth Pad", num: 182, msb: 0, lsb: 113, pc: 94, name: "Insomnia" },
-            { cat: "Synth Pad", num: 183, msb: 0, lsb: 112, pc: 90, name: "Krypton" },
-            { cat: "Synth Pad", num: 184, msb: 0, lsb: 113, pc: 99, name: "Cyber Pad" },
-            { cat: "Synth Pad", num: 185, msb: 0, lsb: 112, pc: 95, name: "Wave 2001" },
-            { cat: "Synth Pad", num: 186, msb: 0, lsb: 112, pc: 94, name: "Equinox" },
-            { cat: "Synth Pad", num: 187, msb: 0, lsb: 114, pc: 88, name: "Stargate" },
-            { cat: "Synth Pad", num: 188, msb: 0, lsb: 112, pc: 92, name: "DX Pad" },
-            { cat: "Synth Pad", num: 189, msb: 0, lsb: 112, pc: 93, name: "Loch Ness" },
-            { cat: "Synth Pad", num: 190, msb: 0, lsb: 112, pc: 88, name: "Fantasia" },
-            { cat: "Synth Pad", num: 191, msb: 0, lsb: 115, pc: 88, name: "Golden Age" },
-            { cat: "Synth Pad", num: 192, msb: 0, lsb: 112, pc: 91, name: "Xenon Pad" },
-            { cat: "Synth Pad", num: 193, msb: 0, lsb: 112, pc: 89, name: "Area 51" },
-            { cat: "Synth Pad", num: 194, msb: 0, lsb: 112, pc: 99, name: "Atmosphere" },
-            { cat: "Synth Pad", num: 195, msb: 0, lsb: 113, pc: 89, name: "Dark Moon" },
-            { cat: "Synth Pad", num: 196, msb: 0, lsb: 115, pc: 94, name: "Ionosphere" },
-            { cat: "Synth Pad", num: 197, msb: 0, lsb: 113, pc: 93, name: "Phase IV" },
-            { cat: "Synth Pad", num: 198, msb: 0, lsb: 113, pc: 88, name: "Symbiont" },
-            { cat: "Synth Pad", num: 199, msb: 0, lsb: 114, pc: 94, name: "Solaris" },
-            { cat: "Synth Pad", num: 200, msb: 0, lsb: 113, pc: 95, name: "Transform" },
-            { cat: "Drum Kits", num: 201, msb: 127, lsb: 0, pc: 0, name: "Std.Kit1" },
-            { cat: "Drum Kits", num: 202, msb: 127, lsb: 0, pc: 1, name: "Std.Kit2" },
-            { cat: "Drum Kits", num: 203, msb: 127, lsb: 0, pc: 8, name: "Room Kit" },
-            { cat: "Drum Kits", num: 204, msb: 127, lsb: 0, pc: 16, name: "Rock Kit" },
-            { cat: "Drum Kits", num: 205, msb: 127, lsb: 0, pc: 24, name: "Electro Kit" },
-            { cat: "Drum Kits", num: 206, msb: 127, lsb: 0, pc: 25, name: "Analog Kit" },
-            { cat: "Drum Kits", num: 207, msb: 127, lsb: 0, pc: 27, name: "Dance Kit" },
-            { cat: "Drum Kits", num: 208, msb: 127, lsb: 0, pc: 32, name: "Jazz Kit" },
-            { cat: "Drum Kits", num: 209, msb: 127, lsb: 0, pc: 40, name: "Brush Kit" },
-            { cat: "Drum Kits", num: 210, msb: 127, lsb: 0, pc: 48, name: "Classic Kit" },
-            { cat: "Drum Kits", num: 211, msb: 126, lsb: 0, pc: 0, name: "SFX Kit1" },
-            { cat: "Drum Kits", num: 212, msb: 126, lsb: 0, pc: 1, name: "SFX Kit2" },
-            { cat: "Piano", num: 213, msb: 0, lsb: 0, pc: 0, name: "GrandPno" },
-            { cat: "Piano", num: 214, msb: 0, lsb: 1, pc: 0, name: "GrndPnoK" },
-            { cat: "Piano", num: 215, msb: 0, lsb: 18, pc: 0, name: "MelloGrP" },
-            { cat: "Piano", num: 216, msb: 0, lsb: 40, pc: 0, name: "PianoStr" },
-            { cat: "Piano", num: 217, msb: 0, lsb: 41, pc: 0, name: "Dream" },
-            { cat: "Piano", num: 218, msb: 0, lsb: 0, pc: 1, name: "BritePno" },
-            { cat: "Piano", num: 219, msb: 0, lsb: 1, pc: 1, name: "BritPnoK" },
-            { cat: "Piano", num: 220, msb: 0, lsb: 0, pc: 2, name: "E.Grand" },
-            { cat: "Piano", num: 221, msb: 0, lsb: 1, pc: 2, name: "ElGrPnoK" },
-            { cat: "Piano", num: 222, msb: 0, lsb: 32, pc: 2, name: "Det.CP80" },
-            { cat: "Piano", num: 223, msb: 0, lsb: 40, pc: 2, name: "ElGrPno1" },
-            { cat: "Piano", num: 224, msb: 0, lsb: 41, pc: 2, name: "ElGrPno2" },
-            { cat: "Piano", num: 225, msb: 0, lsb: 0, pc: 3, name: "HnkyTonk" },
-            { cat: "Piano", num: 226, msb: 0, lsb: 1, pc: 3, name: "HnkyTnkK" },
-            { cat: "Piano", num: 227, msb: 0, lsb: 0, pc: 4, name: "E.Piano1" },
-            { cat: "Piano", num: 228, msb: 0, lsb: 1, pc: 4, name: "El.Pno1K" },
-            { cat: "Piano", num: 229, msb: 0, lsb: 18, pc: 4, name: "MelloEP1" },
-            { cat: "Piano", num: 230, msb: 0, lsb: 32, pc: 4, name: "Chor.EP1" },
-            { cat: "Piano", num: 231, msb: 0, lsb: 40, pc: 4, name: "HardEl.P" },
-            { cat: "Piano", num: 232, msb: 0, lsb: 45, pc: 4, name: "VX El.P1" },
-            { cat: "Piano", num: 233, msb: 0, lsb: 64, pc: 4, name: "60sEl.P" },
-            { cat: "Piano", num: 234, msb: 0, lsb: 0, pc: 5, name: "E.Piano2" },
-            { cat: "Piano", num: 235, msb: 0, lsb: 1, pc: 5, name: "El.Pno2K" },
-            { cat: "Piano", num: 236, msb: 0, lsb: 32, pc: 5, name: "Chor.EP2" },
-            { cat: "Piano", num: 237, msb: 0, lsb: 33, pc: 5, name: "DX Hard" },
-            { cat: "Piano", num: 238, msb: 0, lsb: 34, pc: 5, name: "DXLegend" },
-            { cat: "Piano", num: 239, msb: 0, lsb: 40, pc: 5, name: "DX Phase" },
-            { cat: "Piano", num: 240, msb: 0, lsb: 41, pc: 5, name: "DX+Analg" },
-            { cat: "Piano", num: 241, msb: 0, lsb: 42, pc: 5, name: "DXKotoEP" },
-            { cat: "Piano", num: 242, msb: 0, lsb: 45, pc: 5, name: "VX El.P2" },
-            { cat: "Piano", num: 243, msb: 0, lsb: 0, pc: 6, name: "Harpsi." },
-            { cat: "Piano", num: 244, msb: 0, lsb: 1, pc: 6, name: "Harpsi.K" },
-            { cat: "Piano", num: 245, msb: 0, lsb: 25, pc: 6, name: "Harpsi.2" },
-            { cat: "Piano", num: 246, msb: 0, lsb: 35, pc: 6, name: "Harpsi.3" },
-            { cat: "Piano", num: 247, msb: 0, lsb: 0, pc: 7, name: "Clavi." },
-            { cat: "Piano", num: 248, msb: 0, lsb: 1, pc: 7, name: "Clavi. K" },
-            { cat: "Piano", num: 249, msb: 0, lsb: 27, pc: 7, name: "ClaviWah" },
-            { cat: "Piano", num: 250, msb: 0, lsb: 64, pc: 7, name: "PulseClv" },
-            { cat: "Piano", num: 251, msb: 0, lsb: 65, pc: 7, name: "PierceCl" },
-            { cat: "Chromatic Percussion", num: 252, msb: 0, lsb: 0, pc: 8, name: "Celesta" },
-            { cat: "Chromatic Percussion", num: 253, msb: 0, lsb: 0, pc: 9, name: "Glocken" },
-            { cat: "Chromatic Percussion", num: 254, msb: 0, lsb: 0, pc: 10, name: "MusicBox" },
-            { cat: "Chromatic Percussion", num: 255, msb: 0, lsb: 64, pc: 10, name: "Orgel" },
-            { cat: "Chromatic Percussion", num: 256, msb: 0, lsb: 0, pc: 11, name: "Vibes" },
-            { cat: "Chromatic Percussion", num: 257, msb: 0, lsb: 1, pc: 11, name: "VibesK" },
-            { cat: "Chromatic Percussion", num: 258, msb: 0, lsb: 45, pc: 11, name: "HardVibe" },
-            { cat: "Chromatic Percussion", num: 259, msb: 0, lsb: 0, pc: 12, name: "Marimba" },
-            { cat: "Chromatic Percussion", num: 260, msb: 0, lsb: 1, pc: 12, name: "MarimbaK" },
-            { cat: "Chromatic Percussion", num: 261, msb: 0, lsb: 64, pc: 12, name: "SineMrmb" },
-            { cat: "Chromatic Percussion", num: 262, msb: 0, lsb: 97, pc: 12, name: "Balafon2" },
-            { cat: "Chromatic Percussion", num: 263, msb: 0, lsb: 98, pc: 12, name: "Log Drum" },
-            { cat: "Chromatic Percussion", num: 264, msb: 0, lsb: 0, pc: 13, name: "Xylophon" },
-            { cat: "Chromatic Percussion", num: 265, msb: 0, lsb: 0, pc: 14, name: "TubulBel" },
-            { cat: "Chromatic Percussion", num: 266, msb: 0, lsb: 96, pc: 14, name: "ChrchBel" },
-            { cat: "Chromatic Percussion", num: 267, msb: 0, lsb: 97, pc: 14, name: "Carillon" },
-            { cat: "Chromatic Percussion", num: 268, msb: 0, lsb: 0, pc: 15, name: "Dulcimer" },
-            { cat: "Chromatic Percussion", num: 269, msb: 0, lsb: 35, pc: 15, name: "Dulcimr2" },
-            { cat: "Chromatic Percussion", num: 270, msb: 0, lsb: 96, pc: 15, name: "Cimbalom" },
-            { cat: "Chromatic Percussion", num: 271, msb: 0, lsb: 97, pc: 15, name: "Santur" },
-            { cat: "Organ", num: 272, msb: 0, lsb: 0, pc: 16, name: "DrawOrgn" },
-            { cat: "Organ", num: 273, msb: 0, lsb: 32, pc: 16, name: "DetDrwOr" },
-            { cat: "Organ", num: 274, msb: 0, lsb: 33, pc: 16, name: "60sDrOr1" },
-            { cat: "Organ", num: 275, msb: 0, lsb: 34, pc: 16, name: "60sDrOr2" },
-            { cat: "Organ", num: 276, msb: 0, lsb: 35, pc: 16, name: "70sDrOr1" },
-            { cat: "Organ", num: 277, msb: 0, lsb: 36, pc: 16, name: "DrawOrg2" },
-            { cat: "Organ", num: 278, msb: 0, lsb: 37, pc: 16, name: "60sDrOr3" },
-            { cat: "Organ", num: 279, msb: 0, lsb: 38, pc: 16, name: "EvenBar" },
-            { cat: "Organ", num: 280, msb: 0, lsb: 40, pc: 16, name: "16+2’2/3" },
-            { cat: "Organ", num: 281, msb: 0, lsb: 64, pc: 16, name: "Organ Ba" },
-            { cat: "Organ", num: 282, msb: 0, lsb: 65, pc: 16, name: "70sDrOr2" },
-            { cat: "Organ", num: 283, msb: 0, lsb: 66, pc: 16, name: "CheezOrg" },
-            { cat: "Organ", num: 284, msb: 0, lsb: 67, pc: 16, name: "DrawOrg3" },
-            { cat: "Organ", num: 285, msb: 0, lsb: 0, pc: 17, name: "PercOrgn" },
-            { cat: "Organ", num: 286, msb: 0, lsb: 24, pc: 17, name: "70sPcOr1" },
-            { cat: "Organ", num: 287, msb: 0, lsb: 32, pc: 17, name: "DetPrcOr" },
-            { cat: "Organ", num: 288, msb: 0, lsb: 33, pc: 17, name: "LiteOrg" },
-            { cat: "Organ", num: 289, msb: 0, lsb: 37, pc: 17, name: "PercOrg2" },
-            { cat: "Organ", num: 290, msb: 0, lsb: 0, pc: 18, name: "RockOrgn" },
-            { cat: "Organ", num: 291, msb: 0, lsb: 64, pc: 18, name: "RotaryOr" },
-            { cat: "Organ", num: 292, msb: 0, lsb: 65, pc: 18, name: "SloRotar" },
-            { cat: "Organ", num: 293, msb: 0, lsb: 66, pc: 18, name: "FstRotar" },
-            { cat: "Organ", num: 294, msb: 0, lsb: 0, pc: 19, name: "ChrchOrg" },
-            { cat: "Organ", num: 295, msb: 0, lsb: 32, pc: 19, name: "ChurOrg3" },
-            { cat: "Organ", num: 296, msb: 0, lsb: 35, pc: 19, name: "ChurOrg2" },
-            { cat: "Organ", num: 297, msb: 0, lsb: 40, pc: 19, name: "NotreDam" },
-            { cat: "Organ", num: 298, msb: 0, lsb: 64, pc: 19, name: "OrgFlute" },
-            { cat: "Organ", num: 299, msb: 0, lsb: 65, pc: 19, name: "TrmOrgFl" },
-            { cat: "Organ", num: 300, msb: 0, lsb: 0, pc: 20, name: "ReedOrgn" },
-            { cat: "Organ", num: 301, msb: 0, lsb: 40, pc: 20, name: "Puff Org" },
-            { cat: "Organ", num: 302, msb: 0, lsb: 0, pc: 21, name: "Acordion" },
-            { cat: "Organ", num: 303, msb: 0, lsb: 32, pc: 21, name: "AccordIt" },
-            { cat: "Organ", num: 304, msb: 0, lsb: 0, pc: 22, name: "Harmnica" },
-            { cat: "Organ", num: 305, msb: 0, lsb: 32, pc: 22, name: "Harmo 2" },
-            { cat: "Organ", num: 306, msb: 0, lsb: 0, pc: 23, name: "TangoAcd" },
-            { cat: "Organ", num: 307, msb: 0, lsb: 64, pc: 23, name: "TngoAcd2" },
-            { cat: "Guitar", num: 308, msb: 0, lsb: 0, pc: 24, name: "NylonGtr" },
-            { cat: "Guitar", num: 309, msb: 0, lsb: 16, pc: 24, name: "NylonGt2" },
-            { cat: "Guitar", num: 310, msb: 0, lsb: 25, pc: 24, name: "NylonGt3" },
-            { cat: "Guitar", num: 311, msb: 0, lsb: 43, pc: 24, name: "VelGtHrm" },
-            { cat: "Guitar", num: 312, msb: 0, lsb: 96, pc: 24, name: "Ukulele" },
-            { cat: "Guitar", num: 313, msb: 0, lsb: 0, pc: 25, name: "SteelGtr" },
-            { cat: "Guitar", num: 314, msb: 0, lsb: 16, pc: 25, name: "SteelGt2" },
-            { cat: "Guitar", num: 315, msb: 0, lsb: 35, pc: 25, name: "12StrGtr" },
-            { cat: "Guitar", num: 316, msb: 0, lsb: 40, pc: 25, name: "Nyln&Stl" },
-            { cat: "Guitar", num: 317, msb: 0, lsb: 41, pc: 25, name: "Stl&Body" },
-            { cat: "Guitar", num: 318, msb: 0, lsb: 96, pc: 25, name: "Mandolin" },
-            { cat: "Guitar", num: 319, msb: 0, lsb: 0, pc: 26, name: "Jazz Gtr" },
-            { cat: "Guitar", num: 320, msb: 0, lsb: 18, pc: 26, name: "MelloGtr" },
-            { cat: "Guitar", num: 321, msb: 0, lsb: 32, pc: 26, name: "JazzAmp" },
-            { cat: "Guitar", num: 322, msb: 0, lsb: 0, pc: 27, name: "CleanGtr" },
-            { cat: "Guitar", num: 323, msb: 0, lsb: 32, pc: 27, name: "ChorusGt" },
-            { cat: "Guitar", num: 324, msb: 0, lsb: 0, pc: 28, name: "Mute.Gtr" },
-            { cat: "Guitar", num: 325, msb: 0, lsb: 40, pc: 28, name: "FunkGtr1" },
-            { cat: "Guitar", num: 326, msb: 0, lsb: 41, pc: 28, name: "MuteStlG" },
-            { cat: "Guitar", num: 327, msb: 0, lsb: 43, pc: 28, name: "FunkGtr2" },
-            { cat: "Guitar", num: 328, msb: 0, lsb: 45, pc: 28, name: "Jazz Man" },
-            { cat: "Guitar", num: 329, msb: 0, lsb: 0, pc: 29, name: "Ovrdrive" },
-            { cat: "Guitar", num: 330, msb: 0, lsb: 43, pc: 29, name: "Gt.Pinch" },
-            { cat: "Guitar", num: 331, msb: 0, lsb: 0, pc: 30, name: "Dist.Gtr" },
-            { cat: "Guitar", num: 332, msb: 0, lsb: 40, pc: 30, name: "FeedbkGt" },
-            { cat: "Guitar", num: 333, msb: 0, lsb: 41, pc: 30, name: "FeedbGt2" },
-            { cat: "Guitar", num: 334, msb: 0, lsb: 0, pc: 31, name: "GtrHarmo" },
-            { cat: "Guitar", num: 335, msb: 0, lsb: 65, pc: 31, name: "GtFeedbk" },
-            { cat: "Guitar", num: 336, msb: 0, lsb: 66, pc: 31, name: "GtrHrmo2" },
-            { cat: "Bass", num: 337, msb: 0, lsb: 0, pc: 32, name: "Aco.Bass" },
-            { cat: "Bass", num: 338, msb: 0, lsb: 40, pc: 32, name: "JazzRthm" },
-            { cat: "Bass", num: 339, msb: 0, lsb: 45, pc: 32, name: "VXUprght" },
-            { cat: "Bass", num: 340, msb: 0, lsb: 0, pc: 33, name: "FngrBass" },
-            { cat: "Bass", num: 341, msb: 0, lsb: 18, pc: 33, name: "FingrDrk" },
-            { cat: "Bass", num: 342, msb: 0, lsb: 27, pc: 33, name: "FlangeBa" },
-            { cat: "Bass", num: 343, msb: 0, lsb: 40, pc: 33, name: "Ba&DstEG" },
-            { cat: "Bass", num: 344, msb: 0, lsb: 43, pc: 33, name: "FngrSlap" },
-            { cat: "Bass", num: 345, msb: 0, lsb: 45, pc: 33, name: "FngBass2" },
-            { cat: "Bass", num: 346, msb: 0, lsb: 65, pc: 33, name: "ModAlem" },
-            { cat: "Bass", num: 347, msb: 0, lsb: 0, pc: 34, name: "PickBass" },
-            { cat: "Bass", num: 348, msb: 0, lsb: 28, pc: 34, name: "MutePkBa" },
-            { cat: "Bass", num: 349, msb: 0, lsb: 0, pc: 35, name: "Fretless" },
-            { cat: "Bass", num: 350, msb: 0, lsb: 32, pc: 35, name: "Fretles2" },
-            { cat: "Bass", num: 351, msb: 0, lsb: 33, pc: 35, name: "Fretles3" },
-            { cat: "Bass", num: 352, msb: 0, lsb: 34, pc: 35, name: "Fretles4" },
-            { cat: "Bass", num: 353, msb: 0, lsb: 96, pc: 35, name: "SynFretl" },
-            { cat: "Bass", num: 354, msb: 0, lsb: 97, pc: 35, name: "Smooth" },
-            { cat: "Bass", num: 355, msb: 0, lsb: 0, pc: 36, name: "SlapBas1" },
-            { cat: "Bass", num: 356, msb: 0, lsb: 27, pc: 36, name: "ResoSlap" },
-            { cat: "Bass", num: 357, msb: 0, lsb: 32, pc: 36, name: "PunchThm" },
-            { cat: "Bass", num: 358, msb: 0, lsb: 0, pc: 37, name: "SlapBas2" },
-            { cat: "Bass", num: 359, msb: 0, lsb: 43, pc: 37, name: "VeloSlap" },
-            { cat: "Bass", num: 360, msb: 0, lsb: 0, pc: 38, name: "SynBass1" },
-            { cat: "Bass", num: 361, msb: 0, lsb: 18, pc: 38, name: "SynBa1Dk" },
-            { cat: "Bass", num: 362, msb: 0, lsb: 20, pc: 38, name: "FastResB" },
-            { cat: "Bass", num: 363, msb: 0, lsb: 24, pc: 38, name: "AcidBass" },
-            { cat: "Bass", num: 364, msb: 0, lsb: 35, pc: 38, name: "Clv Bass" },
-            { cat: "Bass", num: 365, msb: 0, lsb: 40, pc: 38, name: "TeknoBa" },
-            { cat: "Bass", num: 366, msb: 0, lsb: 64, pc: 38, name: "Oscar" },
-            { cat: "Bass", num: 367, msb: 0, lsb: 65, pc: 38, name: "SqrBass" },
-            { cat: "Bass", num: 368, msb: 0, lsb: 66, pc: 38, name: "RubberBa" },
-            { cat: "Bass", num: 369, msb: 0, lsb: 96, pc: 38, name: "Hammer" },
-            { cat: "Bass", num: 370, msb: 0, lsb: 0, pc: 39, name: "SynBass2" },
-            { cat: "Bass", num: 371, msb: 0, lsb: 6, pc: 39, name: "MelloSB1" },
-            { cat: "Bass", num: 372, msb: 0, lsb: 12, pc: 39, name: "Seq Bass" },
-            { cat: "Bass", num: 373, msb: 0, lsb: 18, pc: 39, name: "ClkSynBa" },
-            { cat: "Bass", num: 374, msb: 0, lsb: 19, pc: 39, name: "SynBa2Dk" },
-            { cat: "Bass", num: 375, msb: 0, lsb: 32, pc: 39, name: "SmthBa 2" },
-            { cat: "Bass", num: 376, msb: 0, lsb: 40, pc: 39, name: "ModulrBa" },
-            { cat: "Bass", num: 377, msb: 0, lsb: 41, pc: 39, name: "DX Bass" },
-            { cat: "Bass", num: 378, msb: 0, lsb: 64, pc: 39, name: "X WireBa" },
-            { cat: "Strings", num: 379, msb: 0, lsb: 0, pc: 40, name: "Violin" },
-            { cat: "Strings", num: 380, msb: 0, lsb: 8, pc: 40, name: "SlowVln" },
-            { cat: "Strings", num: 381, msb: 0, lsb: 0, pc: 41, name: "Viola" },
-            { cat: "Strings", num: 382, msb: 0, lsb: 0, pc: 42, name: "Cello" },
-            { cat: "Strings", num: 383, msb: 0, lsb: 0, pc: 43, name: "Contrabs" },
-            { cat: "Strings", num: 384, msb: 0, lsb: 0, pc: 44, name: "Trem.Str" },
-            { cat: "Strings", num: 385, msb: 0, lsb: 8, pc: 44, name: "SlowTrStr" },
-            { cat: "Strings", num: 386, msb: 0, lsb: 40, pc: 44, name: "Susp Str" },
-            { cat: "Strings", num: 387, msb: 0, lsb: 0, pc: 45, name: "Pizz.Str" },
-            { cat: "Strings", num: 388, msb: 0, lsb: 0, pc: 46, name: "Harp" },
-            { cat: "Strings", num: 389, msb: 0, lsb: 40, pc: 46, name: "YangChin" },
-            { cat: "Strings", num: 390, msb: 0, lsb: 0, pc: 47, name: "Timpani" },
-            { cat: "Ensemble", num: 391, msb: 0, lsb: 0, pc: 48, name: "Strings1" },
-            { cat: "Ensemble", num: 392, msb: 0, lsb: 3, pc: 48, name: "S.Strngs" },
-            { cat: "Ensemble", num: 393, msb: 0, lsb: 8, pc: 48, name: "SlowStr" },
-            { cat: "Ensemble", num: 394, msb: 0, lsb: 24, pc: 48, name: "ArcoStr" },
-            { cat: "Ensemble", num: 395, msb: 0, lsb: 35, pc: 48, name: "60sStrng" },
-            { cat: "Ensemble", num: 396, msb: 0, lsb: 40, pc: 48, name: "Orchestr" },
-            { cat: "Ensemble", num: 397, msb: 0, lsb: 41, pc: 48, name: "Orchstr2" },
-            { cat: "Ensemble", num: 398, msb: 0, lsb: 42, pc: 48, name: "TremOrch" },
-            { cat: "Ensemble", num: 399, msb: 0, lsb: 45, pc: 48, name: "VeloStr" },
-            { cat: "Ensemble", num: 400, msb: 0, lsb: 0, pc: 49, name: "Strings2" },
-            { cat: "Ensemble", num: 401, msb: 0, lsb: 3, pc: 49, name: "S.SlwStr" },
-            { cat: "Ensemble", num: 402, msb: 0, lsb: 8, pc: 49, name: "LegatoSt" },
-            { cat: "Ensemble", num: 403, msb: 0, lsb: 40, pc: 49, name: "Warm Str" },
-            { cat: "Ensemble", num: 404, msb: 0, lsb: 41, pc: 49, name: "Kingdom" },
-            { cat: "Ensemble", num: 405, msb: 0, lsb: 64, pc: 49, name: "70s Str" },
-            { cat: "Ensemble", num: 406, msb: 0, lsb: 65, pc: 49, name: "Str Ens3" },
-            { cat: "Ensemble", num: 407, msb: 0, lsb: 0, pc: 50, name: "Syn.Str1" },
-            { cat: "Ensemble", num: 408, msb: 0, lsb: 27, pc: 50, name: "ResoStr" },
-            { cat: "Ensemble", num: 409, msb: 0, lsb: 64, pc: 50, name: "Syn Str4" },
-            { cat: "Ensemble", num: 410, msb: 0, lsb: 65, pc: 50, name: "SS Str" },
-            { cat: "Ensemble", num: 411, msb: 0, lsb: 0, pc: 51, name: "Syn.Str2" },
-            { cat: "Ensemble", num: 412, msb: 0, lsb: 0, pc: 52, name: "ChoirAah" },
-            { cat: "Ensemble", num: 413, msb: 0, lsb: 3, pc: 52, name: "S.Choir" },
-            { cat: "Ensemble", num: 414, msb: 0, lsb: 16, pc: 52, name: "Ch.Aahs2" },
-            { cat: "Ensemble", num: 415, msb: 0, lsb: 32, pc: 52, name: "MelChoir" },
-            { cat: "Ensemble", num: 416, msb: 0, lsb: 40, pc: 52, name: "ChoirStr" },
-            { cat: "Ensemble", num: 417, msb: 0, lsb: 0, pc: 53, name: "VoiceOoh" },
-            { cat: "Ensemble", num: 418, msb: 0, lsb: 0, pc: 54, name: "SynVoice" },
-            { cat: "Ensemble", num: 419, msb: 0, lsb: 40, pc: 54, name: "SynVox2" },
-            { cat: "Ensemble", num: 420, msb: 0, lsb: 41, pc: 54, name: "Choral" },
-            { cat: "Ensemble", num: 421, msb: 0, lsb: 64, pc: 54, name: "AnaVoice" },
-            { cat: "Ensemble", num: 422, msb: 0, lsb: 0, pc: 55, name: "Orch.Hit" },
-            { cat: "Ensemble", num: 423, msb: 0, lsb: 35, pc: 55, name: "OrchHit2" },
-            { cat: "Ensemble", num: 424, msb: 0, lsb: 64, pc: 55, name: "Impact" },
-            { cat: "Brass", num: 425, msb: 0, lsb: 0, pc: 56, name: "Trumpet" },
-            { cat: "Brass", num: 426, msb: 0, lsb: 16, pc: 56, name: "Trumpet2" },
-            { cat: "Brass", num: 427, msb: 0, lsb: 17, pc: 56, name: "BriteTrp" },
-            { cat: "Brass", num: 428, msb: 0, lsb: 32, pc: 56, name: "WarmTrp" },
-            { cat: "Brass", num: 429, msb: 0, lsb: 0, pc: 57, name: "Trombone" },
-            { cat: "Brass", num: 430, msb: 0, lsb: 18, pc: 57, name: "Trmbone2" },
-            { cat: "Brass", num: 431, msb: 0, lsb: 0, pc: 58, name: "Tuba" },
-            { cat: "Brass", num: 432, msb: 0, lsb: 16, pc: 58, name: "Tuba 2" },
-            { cat: "Brass", num: 433, msb: 0, lsb: 0, pc: 59, name: "Mute.Trp" },
-            { cat: "Brass", num: 434, msb: 0, lsb: 0, pc: 60, name: "Fr.Horn" },
-            { cat: "Brass", num: 435, msb: 0, lsb: 6, pc: 60, name: "FrHrSolo" },
-            { cat: "Brass", num: 436, msb: 0, lsb: 32, pc: 60, name: "FrHorn2" },
-            { cat: "Brass", num: 437, msb: 0, lsb: 37, pc: 60, name: "HornOrch" },
-            { cat: "Brass", num: 438, msb: 0, lsb: 0, pc: 61, name: "BrasSect" },
-            { cat: "Brass", num: 439, msb: 0, lsb: 35, pc: 61, name: "Tp&TbSec" },
-            { cat: "Brass", num: 440, msb: 0, lsb: 40, pc: 61, name: "BrssSec2" },
-            { cat: "Brass", num: 441, msb: 0, lsb: 41, pc: 61, name: "HiBrass" },
-            { cat: "Brass", num: 442, msb: 0, lsb: 42, pc: 61, name: "MelloBrs" },
-            { cat: "Brass", num: 443, msb: 0, lsb: 0, pc: 62, name: "SynBras1" },
-            { cat: "Brass", num: 444, msb: 0, lsb: 12, pc: 62, name: "QuackBr" },
-            { cat: "Brass", num: 445, msb: 0, lsb: 20, pc: 62, name: "RezSynBr" },
-            { cat: "Brass", num: 446, msb: 0, lsb: 24, pc: 62, name: "PolyBrss" },
-            { cat: "Brass", num: 447, msb: 0, lsb: 27, pc: 62, name: "SynBras3" },
-            { cat: "Brass", num: 448, msb: 0, lsb: 32, pc: 62, name: "JumpBrss" },
-            { cat: "Brass", num: 449, msb: 0, lsb: 45, pc: 62, name: "AnaVelBr" },
-            { cat: "Brass", num: 450, msb: 0, lsb: 64, pc: 62, name: "AnaBrss1" },
-            { cat: "Brass", num: 451, msb: 0, lsb: 0, pc: 63, name: "SynBras2" },
-            { cat: "Brass", num: 452, msb: 0, lsb: 18, pc: 63, name: "Soft Brs" },
-            { cat: "Brass", num: 453, msb: 0, lsb: 40, pc: 63, name: "SynBrss4" },
-            { cat: "Brass", num: 454, msb: 0, lsb: 41, pc: 63, name: "ChoirBrs" },
-            { cat: "Brass", num: 455, msb: 0, lsb: 45, pc: 63, name: "VelBrss2" },
-            { cat: "Brass", num: 456, msb: 0, lsb: 64, pc: 63, name: "AnaBrss2" },
-            { cat: "Reed", num: 457, msb: 0, lsb: 0, pc: 64, name: "SprnoSax" },
-            { cat: "Reed", num: 458, msb: 0, lsb: 0, pc: 65, name: "Alto Sax" },
-            { cat: "Reed", num: 459, msb: 0, lsb: 40, pc: 65, name: "Sax Sect" },
-            { cat: "Reed", num: 460, msb: 0, lsb: 43, pc: 65, name: "HyprAlto" },
-            { cat: "Reed", num: 461, msb: 0, lsb: 0, pc: 66, name: "TenorSax" },
-            { cat: "Reed", num: 462, msb: 0, lsb: 40, pc: 66, name: "BrthTnSx" },
-            { cat: "Reed", num: 463, msb: 0, lsb: 41, pc: 66, name: "SoftTenr" },
-            { cat: "Reed", num: 464, msb: 0, lsb: 64, pc: 66, name: "TnrSax 2" },
-            { cat: "Reed", num: 465, msb: 0, lsb: 0, pc: 67, name: "Bari.Sax" },
-            { cat: "Reed", num: 466, msb: 0, lsb: 0, pc: 68, name: "Oboe" },
-            { cat: "Reed", num: 467, msb: 0, lsb: 0, pc: 69, name: "Eng.Horn" },
-            { cat: "Reed", num: 468, msb: 0, lsb: 0, pc: 70, name: "Bassoon" },
-            { cat: "Reed", num: 469, msb: 0, lsb: 0, pc: 71, name: "Clarinet" },
-            { cat: "Pipe", num: 470, msb: 0, lsb: 0, pc: 72, name: "Piccolo" },
-            { cat: "Pipe", num: 471, msb: 0, lsb: 0, pc: 73, name: "Flute" },
-            { cat: "Pipe", num: 472, msb: 0, lsb: 0, pc: 74, name: "Recorder" },
-            { cat: "Pipe", num: 473, msb: 0, lsb: 0, pc: 75, name: "PanFlute" },
-            { cat: "Pipe", num: 474, msb: 0, lsb: 0, pc: 76, name: "Bottle" },
-            { cat: "Pipe", num: 475, msb: 0, lsb: 0, pc: 77, name: "Shakhchi" },
-            { cat: "Pipe", num: 476, msb: 0, lsb: 0, pc: 78, name: "Whistle" },
-            { cat: "Pipe", num: 477, msb: 0, lsb: 0, pc: 79, name: "Ocarina" },
-            { cat: "Synth Lead", num: 478, msb: 0, lsb: 0, pc: 80, name: "SquareLd" },
-            { cat: "Synth Lead", num: 479, msb: 0, lsb: 6, pc: 80, name: "Square 2" },
-            { cat: "Synth Lead", num: 480, msb: 0, lsb: 8, pc: 80, name: "LMSquare" },
-            { cat: "Synth Lead", num: 481, msb: 0, lsb: 18, pc: 80, name: "Hollow" },
-            { cat: "Synth Lead", num: 482, msb: 0, lsb: 19, pc: 80, name: "Shmoog" },
-            { cat: "Synth Lead", num: 483, msb: 0, lsb: 64, pc: 80, name: "Mellow" },
-            { cat: "Synth Lead", num: 484, msb: 0, lsb: 65, pc: 80, name: "SoloSine" },
-            { cat: "Synth Lead", num: 485, msb: 0, lsb: 66, pc: 80, name: "SineLead" },
-            { cat: "Synth Lead", num: 486, msb: 0, lsb: 0, pc: 81, name: "Saw.Lead" },
-            { cat: "Synth Lead", num: 487, msb: 0, lsb: 6, pc: 81, name: "Saw 2" },
-            { cat: "Synth Lead", num: 488, msb: 0, lsb: 8, pc: 81, name: "ThickSaw" },
-            { cat: "Synth Lead", num: 489, msb: 0, lsb: 18, pc: 81, name: "DynaSaw" },
-            { cat: "Synth Lead", num: 490, msb: 0, lsb: 19, pc: 81, name: "DigiSaw" },
-            { cat: "Synth Lead", num: 491, msb: 0, lsb: 20, pc: 81, name: "Big Lead" },
-            { cat: "Synth Lead", num: 492, msb: 0, lsb: 24, pc: 81, name: "HeavySyn" },
-            { cat: "Synth Lead", num: 493, msb: 0, lsb: 25, pc: 81, name: "WaspySyn" },
-            { cat: "Synth Lead", num: 494, msb: 0, lsb: 40, pc: 81, name: "PulseSaw" },
-            { cat: "Synth Lead", num: 495, msb: 0, lsb: 41, pc: 81, name: "Dr. Lead" },
-            { cat: "Synth Lead", num: 496, msb: 0, lsb: 45, pc: 81, name: "VeloLead" },
-            { cat: "Synth Lead", num: 497, msb: 0, lsb: 96, pc: 81, name: "Seq Ana" },
-            { cat: "Synth Lead", num: 498, msb: 0, lsb: 0, pc: 82, name: "CaliopLd" },
-            { cat: "Synth Lead", num: 499, msb: 0, lsb: 65, pc: 82, name: "Pure Pad" },
-            { cat: "Synth Lead", num: 500, msb: 0, lsb: 0, pc: 83, name: "Chiff Ld" },
-            { cat: "Synth Lead", num: 501, msb: 0, lsb: 64, pc: 83, name: "Rubby" },
-            { cat: "Synth Lead", num: 502, msb: 0, lsb: 0, pc: 84, name: "CharanLd" },
-            { cat: "Synth Lead", num: 503, msb: 0, lsb: 64, pc: 84, name: "DistLead" },
-            { cat: "Synth Lead", num: 504, msb: 0, lsb: 65, pc: 84, name: "WireLead" },
-            { cat: "Synth Lead", num: 505, msb: 0, lsb: 0, pc: 85, name: "Voice Ld" },
-            { cat: "Synth Lead", num: 506, msb: 0, lsb: 24, pc: 85, name: "SynthAah" },
-            { cat: "Synth Lead", num: 507, msb: 0, lsb: 64, pc: 85, name: "VoxLead" },
-            { cat: "Synth Lead", num: 508, msb: 0, lsb: 0, pc: 86, name: "Fifth Ld" },
-            { cat: "Synth Lead", num: 509, msb: 0, lsb: 35, pc: 86, name: "Big Five" },
-            { cat: "Synth Lead", num: 510, msb: 0, lsb: 0, pc: 87, name: "Bass &Ld" },
-            { cat: "Synth Lead", num: 511, msb: 0, lsb: 16, pc: 87, name: "Big&Low" },
-            { cat: "Synth Lead", num: 512, msb: 0, lsb: 64, pc: 87, name: "Fat&Prky" },
-            { cat: "Synth Lead", num: 513, msb: 0, lsb: 65, pc: 87, name: "SoftWurl" },
-            { cat: "Synth Pad", num: 514, msb: 0, lsb: 0, pc: 88, name: "NewAgePd" },
-            { cat: "Synth Pad", num: 515, msb: 0, lsb: 64, pc: 88, name: "Fantasy2" },
-            { cat: "Synth Pad", num: 516, msb: 0, lsb: 0, pc: 89, name: "Warm Pad" },
-            { cat: "Synth Pad", num: 517, msb: 0, lsb: 16, pc: 89, name: "ThickPad" },
-            { cat: "Synth Pad", num: 518, msb: 0, lsb: 17, pc: 89, name: "Soft Pad" },
-            { cat: "Synth Pad", num: 519, msb: 0, lsb: 18, pc: 89, name: "SinePad" },
-            { cat: "Synth Pad", num: 520, msb: 0, lsb: 64, pc: 89, name: "Horn Pad" },
-            { cat: "Synth Pad", num: 521, msb: 0, lsb: 65, pc: 89, name: "RotarStr" },
-            { cat: "Synth Pad", num: 522, msb: 0, lsb: 0, pc: 90, name: "PolySyPd" },
-            { cat: "Synth Pad", num: 523, msb: 0, lsb: 64, pc: 90, name: "PolyPd80" },
-            { cat: "Synth Pad", num: 524, msb: 0, lsb: 65, pc: 90, name: "ClickPad" },
-            { cat: "Synth Pad", num: 525, msb: 0, lsb: 66, pc: 90, name: "Ana Pad" },
-            { cat: "Synth Pad", num: 526, msb: 0, lsb: 67, pc: 90, name: "SquarPad" },
-            { cat: "Synth Pad", num: 527, msb: 0, lsb: 0, pc: 91, name: "ChoirPad" },
-            { cat: "Synth Pad", num: 528, msb: 0, lsb: 64, pc: 91, name: "Heaven2" },
-            { cat: "Synth Pad", num: 529, msb: 0, lsb: 66, pc: 91, name: "Itopia" },
-            { cat: "Synth Pad", num: 530, msb: 0, lsb: 67, pc: 91, name: "CC Pad" },
-            { cat: "Synth Pad", num: 531, msb: 0, lsb: 0, pc: 92, name: "BowedPad" },
-            { cat: "Synth Pad", num: 532, msb: 0, lsb: 64, pc: 92, name: "Glacier" },
-            { cat: "Synth Pad", num: 533, msb: 0, lsb: 65, pc: 92, name: "GlassPad" },
-            { cat: "Synth Pad", num: 534, msb: 0, lsb: 0, pc: 93, name: "MetalPad" },
-            { cat: "Synth Pad", num: 535, msb: 0, lsb: 64, pc: 93, name: "Tine Pad" },
-            { cat: "Synth Pad", num: 536, msb: 0, lsb: 65, pc: 93, name: "Pan Pad" },
-            { cat: "Synth Pad", num: 537, msb: 0, lsb: 0, pc: 94, name: "Halo Pad" },
-            { cat: "Synth Pad", num: 538, msb: 0, lsb: 0, pc: 95, name: "SweepPad" },
-            { cat: "Synth Pad", num: 539, msb: 0, lsb: 20, pc: 95, name: "Shwimmer" },
-            { cat: "Synth Pad", num: 540, msb: 0, lsb: 27, pc: 95, name: "Converge" },
-            { cat: "Synth Pad", num: 541, msb: 0, lsb: 64, pc: 95, name: "PolarPad" },
-            { cat: "Synth Pad", num: 542, msb: 0, lsb: 66, pc: 95, name: "Celstial" },
-            { cat: "Synth Effects", num: 543, msb: 0, lsb: 0, pc: 96, name: "Rain" },
-            { cat: "Synth Effects", num: 544, msb: 0, lsb: 45, pc: 96, name: "ClaviPad" },
-            { cat: "Synth Effects", num: 545, msb: 0, lsb: 64, pc: 96, name: "HrmoRain" },
-            { cat: "Synth Effects", num: 546, msb: 0, lsb: 65, pc: 96, name: "AfrcnWnd" },
-            { cat: "Synth Effects", num: 547, msb: 0, lsb: 66, pc: 96, name: "Caribean" },
-            { cat: "Synth Effects", num: 548, msb: 0, lsb: 0, pc: 97, name: "SoundTrk" },
-            { cat: "Synth Effects", num: 549, msb: 0, lsb: 27, pc: 97, name: "Prologue" },
-            { cat: "Synth Effects", num: 550, msb: 0, lsb: 64, pc: 97, name: "Ancestrl" },
-            { cat: "Synth Effects", num: 551, msb: 0, lsb: 0, pc: 98, name: "Crystal" },
-            { cat: "Synth Effects", num: 552, msb: 0, lsb: 12, pc: 98, name: "SynDrCmp" },
-            { cat: "Synth Effects", num: 553, msb: 0, lsb: 14, pc: 98, name: "Popcorn" },
-            { cat: "Synth Effects", num: 554, msb: 0, lsb: 18, pc: 98, name: "TinyBell" },
-            { cat: "Synth Effects", num: 555, msb: 0, lsb: 35, pc: 98, name: "RndGlock" },
-            { cat: "Synth Effects", num: 556, msb: 0, lsb: 40, pc: 98, name: "GlockChi" },
-            { cat: "Synth Effects", num: 557, msb: 0, lsb: 41, pc: 98, name: "ClearBel" },
-            { cat: "Synth Effects", num: 558, msb: 0, lsb: 42, pc: 98, name: "ChorBell" },
-            { cat: "Synth Effects", num: 559, msb: 0, lsb: 64, pc: 98, name: "SynMalet" },
-            { cat: "Synth Effects", num: 560, msb: 0, lsb: 65, pc: 98, name: "SftCryst" },
-            { cat: "Synth Effects", num: 561, msb: 0, lsb: 66, pc: 98, name: "LoudGlok" },
-            { cat: "Synth Effects", num: 562, msb: 0, lsb: 67, pc: 98, name: "XmasBell" },
-            { cat: "Synth Effects", num: 563, msb: 0, lsb: 68, pc: 98, name: "VibeBell" },
-            { cat: "Synth Effects", num: 564, msb: 0, lsb: 69, pc: 98, name: "DigiBell" },
-            { cat: "Synth Effects", num: 565, msb: 0, lsb: 70, pc: 98, name: "AirBells" },
-            { cat: "Synth Effects", num: 566, msb: 0, lsb: 71, pc: 98, name: "BellHarp" },
-            { cat: "Synth Effects", num: 567, msb: 0, lsb: 72, pc: 98, name: "Gamelmba" },
-            { cat: "Synth Effects", num: 568, msb: 0, lsb: 0, pc: 99, name: "Atmosphr" },
-            { cat: "Synth Effects", num: 569, msb: 0, lsb: 18, pc: 99, name: "WarmAtms" },
-            { cat: "Synth Effects", num: 570, msb: 0, lsb: 19, pc: 99, name: "HollwRls" },
-            { cat: "Synth Effects", num: 571, msb: 0, lsb: 40, pc: 99, name: "NylonEP" },
-            { cat: "Synth Effects", num: 572, msb: 0, lsb: 64, pc: 99, name: "NylnHarp" },
-            { cat: "Synth Effects", num: 573, msb: 0, lsb: 65, pc: 99, name: "Harp Vox" },
-            { cat: "Synth Effects", num: 574, msb: 0, lsb: 66, pc: 99, name: "AtmosPad" },
-            { cat: "Synth Effects", num: 575, msb: 0, lsb: 67, pc: 99, name: "Planet" },
-            { cat: "Synth Effects", num: 576, msb: 0, lsb: 0, pc: 100, name: "Bright" },
-            { cat: "Synth Effects", num: 577, msb: 0, lsb: 64, pc: 100, name: "FantaBel" },
-            { cat: "Synth Effects", num: 578, msb: 0, lsb: 96, pc: 100, name: "Smokey" },
-            { cat: "Synth Effects", num: 579, msb: 0, lsb: 0, pc: 101, name: "Goblins" },
-            { cat: "Synth Effects", num: 580, msb: 0, lsb: 64, pc: 101, name: "GobSyn" },
-            { cat: "Synth Effects", num: 581, msb: 0, lsb: 65, pc: 101, name: "50sSciFi" },
-            { cat: "Synth Effects", num: 582, msb: 0, lsb: 66, pc: 101, name: "Ring Pad" },
-            { cat: "Synth Effects", num: 583, msb: 0, lsb: 67, pc: 101, name: "Ritual" },
-            { cat: "Synth Effects", num: 584, msb: 0, lsb: 68, pc: 101, name: "ToHeaven" },
-            { cat: "Synth Effects", num: 585, msb: 0, lsb: 70, pc: 101, name: "Night" },
-            { cat: "Synth Effects", num: 586, msb: 0, lsb: 71, pc: 101, name: "Glisten" },
-            { cat: "Synth Effects", num: 587, msb: 0, lsb: 96, pc: 101, name: "BelChoir" },
-            { cat: "Synth Effects", num: 588, msb: 0, lsb: 0, pc: 102, name: "Echoes" },
-            { cat: "Synth Effects", num: 589, msb: 0, lsb: 8, pc: 102, name: "EchoPad2" },
-            { cat: "Synth Effects", num: 590, msb: 0, lsb: 14, pc: 102, name: "Echo Pan" },
-            { cat: "Synth Effects", num: 591, msb: 0, lsb: 64, pc: 102, name: "EchoBell" },
-            { cat: "Synth Effects", num: 592, msb: 0, lsb: 65, pc: 102, name: "Big Pan" },
-            { cat: "Synth Effects", num: 593, msb: 0, lsb: 66, pc: 102, name: "SynPiano" },
-            { cat: "Synth Effects", num: 594, msb: 0, lsb: 67, pc: 102, name: "Creation" },
-            { cat: "Synth Effects", num: 595, msb: 0, lsb: 68, pc: 102, name: "Stardust" },
-            { cat: "Synth Effects", num: 596, msb: 0, lsb: 69, pc: 102, name: "Reso Pan" },
-            { cat: "Synth Effects", num: 597, msb: 0, lsb: 0, pc: 103, name: "Sci-Fi" },
-            { cat: "Synth Effects", num: 598, msb: 0, lsb: 64, pc: 103, name: "Starz" },
-            { cat: "Ethnic", num: 599, msb: 0, lsb: 0, pc: 104, name: "Sitar" },
-            { cat: "Ethnic", num: 600, msb: 0, lsb: 32, pc: 104, name: "DetSitar" },
-            { cat: "Ethnic", num: 601, msb: 0, lsb: 35, pc: 104, name: "Sitar 2" },
-            { cat: "Ethnic", num: 602, msb: 0, lsb: 96, pc: 104, name: "Tambra" },
-            { cat: "Ethnic", num: 603, msb: 0, lsb: 97, pc: 104, name: "Tamboura" },
-            { cat: "Ethnic", num: 604, msb: 0, lsb: 0, pc: 105, name: "Banjo" },
-            { cat: "Ethnic", num: 605, msb: 0, lsb: 28, pc: 105, name: "MuteBnjo" },
-            { cat: "Ethnic", num: 606, msb: 0, lsb: 96, pc: 105, name: "Rabab" },
-            { cat: "Ethnic", num: 607, msb: 0, lsb: 97, pc: 105, name: "Gopichnt" },
-            { cat: "Ethnic", num: 608, msb: 0, lsb: 98, pc: 105, name: "Oud" },
-            { cat: "Ethnic", num: 609, msb: 0, lsb: 0, pc: 106, name: "Shamisen" },
-            { cat: "Ethnic", num: 610, msb: 0, lsb: 0, pc: 107, name: "Koto" },
-            { cat: "Ethnic", num: 611, msb: 0, lsb: 96, pc: 107, name: "T. Koto" },
-            { cat: "Ethnic", num: 612, msb: 0, lsb: 97, pc: 107, name: "Kanoon" },
-            { cat: "Ethnic", num: 613, msb: 0, lsb: 0, pc: 108, name: "Kalimba" },
-            { cat: "Ethnic", num: 614, msb: 0, lsb: 0, pc: 109, name: "Bagpipe" },
-            { cat: "Ethnic", num: 615, msb: 0, lsb: 0, pc: 110, name: "Fiddle" },
-            { cat: "Ethnic", num: 616, msb: 0, lsb: 0, pc: 111, name: "Shanai" },
-            { cat: "Ethnic", num: 617, msb: 0, lsb: 64, pc: 111, name: "Shanai2" },
-            { cat: "Ethnic", num: 618, msb: 0, lsb: 96, pc: 111, name: "Pungi" },
-            { cat: "Ethnic", num: 619, msb: 0, lsb: 97, pc: 111, name: "Hichriki" },
-            { cat: "Percussive", num: 620, msb: 0, lsb: 0, pc: 112, name: "TnklBell" },
-            { cat: "Percussive", num: 621, msb: 0, lsb: 96, pc: 112, name: "Bonang" },
-            { cat: "Percussive", num: 622, msb: 0, lsb: 97, pc: 112, name: "Gender" },
-            { cat: "Percussive", num: 623, msb: 0, lsb: 98, pc: 112, name: "Gamelan" },
-            { cat: "Percussive", num: 624, msb: 0, lsb: 99, pc: 112, name: "S.Gamlan" },
-            { cat: "Percussive", num: 625, msb: 0, lsb: 100, pc: 112, name: "Rama Cym" },
-            { cat: "Percussive", num: 626, msb: 0, lsb: 101, pc: 112, name: "AsianBel" },
-            { cat: "Percussive", num: 627, msb: 0, lsb: 0, pc: 113, name: "Agogo" },
-            { cat: "Percussive", num: 628, msb: 0, lsb: 0, pc: 114, name: "SteelDrm" },
-            { cat: "Percussive", num: 629, msb: 0, lsb: 97, pc: 114, name: "GlasPerc" },
-            { cat: "Percussive", num: 630, msb: 0, lsb: 98, pc: 114, name: "ThaiBell" },
-            { cat: "Percussive", num: 631, msb: 0, lsb: 0, pc: 115, name: "WoodBlok" },
-            { cat: "Percussive", num: 632, msb: 0, lsb: 96, pc: 115, name: "Castanet" },
-            { cat: "Percussive", num: 633, msb: 0, lsb: 0, pc: 116, name: "TaikoDrm" },
-            { cat: "Percussive", num: 634, msb: 0, lsb: 96, pc: 116, name: "Gr.Cassa" },
-            { cat: "Percussive", num: 635, msb: 0, lsb: 0, pc: 117, name: "MelodTom" },
-            { cat: "Percussive", num: 636, msb: 0, lsb: 64, pc: 117, name: "Mel Tom2" },
-            { cat: "Percussive", num: 637, msb: 0, lsb: 65, pc: 117, name: "Real Tom" },
-            { cat: "Percussive", num: 638, msb: 0, lsb: 66, pc: 117, name: "Rock Tom" },
-            { cat: "Percussive", num: 639, msb: 0, lsb: 0, pc: 118, name: "Syn.Drum" },
-            { cat: "Percussive", num: 640, msb: 0, lsb: 64, pc: 118, name: "Ana Tom" },
-            { cat: "Percussive", num: 641, msb: 0, lsb: 65, pc: 118, name: "ElecPerc" },
-            { cat: "Percussive", num: 642, msb: 0, lsb: 0, pc: 119, name: "RevCymbl" },
-            { cat: "Sound Effects", num: 643, msb: 0, lsb: 0, pc: 120, name: "FretNoiz" },
-            { cat: "Sound Effects", num: 644, msb: 0, lsb: 0, pc: 121, name: "BrthNoiz" },
-            { cat: "Sound Effects", num: 645, msb: 0, lsb: 0, pc: 122, name: "Seashore" },
-            { cat: "Sound Effects", num: 646, msb: 0, lsb: 0, pc: 123, name: "Tweet" },
-            { cat: "Sound Effects", num: 647, msb: 0, lsb: 0, pc: 124, name: "Telphone" },
-            { cat: "Sound Effects", num: 648, msb: 0, lsb: 0, pc: 125, name: "Helicptr" },
-            { cat: "Sound Effects", num: 649, msb: 0, lsb: 0, pc: 126, name: "Applause" },
-            { cat: "Sound Effects", num: 650, msb: 0, lsb: 0, pc: 127, name: "Gunshot" },
-            { cat: "SFX", num: 651, msb: 64, lsb: 0, pc: 0, name: "CuttngNz" },
-            { cat: "SFX", num: 652, msb: 64, lsb: 0, pc: 1, name: "CttngNz2" },
-            { cat: "SFX", num: 653, msb: 64, lsb: 0, pc: 3, name: "Str Slap" },
-            { cat: "SFX", num: 654, msb: 64, lsb: 0, pc: 16, name: "Fl.KClik" },
-            { cat: "SFX", num: 655, msb: 64, lsb: 0, pc: 32, name: "Rain" },
-            { cat: "SFX", num: 656, msb: 64, lsb: 0, pc: 33, name: "Thunder" },
-            { cat: "SFX", num: 657, msb: 64, lsb: 0, pc: 34, name: "Wind" },
-            { cat: "SFX", num: 658, msb: 64, lsb: 0, pc: 35, name: "Stream" },
-            { cat: "SFX", num: 659, msb: 64, lsb: 0, pc: 36, name: "Bubble" },
-            { cat: "SFX", num: 660, msb: 64, lsb: 0, pc: 37, name: "Feed" },
-            { cat: "SFX", num: 661, msb: 64, lsb: 0, pc: 48, name: "Dog" },
-            { cat: "SFX", num: 662, msb: 64, lsb: 0, pc: 49, name: "Horse" },
-            { cat: "SFX", num: 663, msb: 64, lsb: 0, pc: 50, name: "Bird 2" },
-            { cat: "SFX", num: 664, msb: 64, lsb: 0, pc: 54, name: "Ghost" },
-            { cat: "SFX", num: 665, msb: 64, lsb: 0, pc: 55, name: "Maou" },
-            { cat: "SFX", num: 666, msb: 64, lsb: 0, pc: 64, name: "Tel.Dial" },
-            { cat: "SFX", num: 667, msb: 64, lsb: 0, pc: 65, name: "DoorSqek" },
-            { cat: "SFX", num: 668, msb: 64, lsb: 0, pc: 66, name: "Door Slam" },
-            { cat: "SFX", num: 669, msb: 64, lsb: 0, pc: 67, name: "Scratch" },
-            { cat: "SFX", num: 670, msb: 64, lsb: 0, pc: 68, name: "Scratch 2" },
-            { cat: "SFX", num: 671, msb: 64, lsb: 0, pc: 69, name: "WindChm" },
-            { cat: "SFX", num: 672, msb: 64, lsb: 0, pc: 70, name: "Telphon2" },
-            { cat: "SFX", num: 673, msb: 64, lsb: 0, pc: 80, name: "CarEngin" },
-            { cat: "SFX", num: 674, msb: 64, lsb: 0, pc: 81, name: "Car Stop" },
-            { cat: "SFX", num: 675, msb: 64, lsb: 0, pc: 82, name: "Car Pass" },
-            { cat: "SFX", num: 676, msb: 64, lsb: 0, pc: 83, name: "CarCrash" },
-            { cat: "SFX", num: 677, msb: 64, lsb: 0, pc: 84, name: "Siren" },
-            { cat: "SFX", num: 678, msb: 64, lsb: 0, pc: 85, name: "Train" },
-            { cat: "SFX", num: 679, msb: 64, lsb: 0, pc: 86, name: "Jetplane" },
-            { cat: "SFX", num: 680, msb: 64, lsb: 0, pc: 87, name: "Starship" },
-            { cat: "SFX", num: 681, msb: 64, lsb: 0, pc: 88, name: "Burst" },
-            { cat: "SFX", num: 682, msb: 64, lsb: 0, pc: 89, name: "Coaster" },
-            { cat: "SFX", num: 683, msb: 64, lsb: 0, pc: 90, name: "SbMarine" },
-            { cat: "SFX", num: 684, msb: 64, lsb: 0, pc: 96, name: "Laughing" },
-            { cat: "SFX", num: 685, msb: 64, lsb: 0, pc: 97, name: "Scream" },
-            { cat: "SFX", num: 686, msb: 64, lsb: 0, pc: 98, name: "Punch" },
-            { cat: "SFX", num: 687, msb: 64, lsb: 0, pc: 99, name: "Heart" },
-            { cat: "SFX", num: 688, msb: 64, lsb: 0, pc: 100, name: "FootStep" },
-            { cat: "SFX", num: 689, msb: 64, lsb: 0, pc: 112, name: "MchinGun" },
-            { cat: "SFX", num: 690, msb: 64, lsb: 0, pc: 113, name: "LaserGun" },
-            { cat: "SFX", num: 691, msb: 64, lsb: 0, pc: 114, name: "Xplosion" },
-            { cat: "SFX", num: 692, msb: 64, lsb: 0, pc: 115, name: "FireWork" }
-        ];
+        let voiceData = [            { cat: "Piano", num: 1, msb: 0, lsb: 112, pc: 0, name: "Grand Piano" },            { cat: "Piano", num: 2, msb: 0, lsb: 112, pc: 1, name: "BrightPiano" },            { cat: "Piano", num: 3, msb: 0, lsb: 112, pc: 3, name: "Honky Tonk" },            { cat: "Piano", num: 4, msb: 0, lsb: 112, pc: 2, name: "Midi Grand" },            { cat: "Piano", num: 5, msb: 0, lsb: 113, pc: 2, name: "CP 80" },            { cat: "Piano", num: 6, msb: 0, lsb: 114, pc: 4, name: "Galaxy EP" },
+            { cat: "Piano", num: 7, msb: 0, lsb: 112, pc: 5, name: "DX Modern" },
+            { cat: "Piano", num: 8, msb: 0, lsb: 112, pc: 4, name: "Funk EP" },
+            { cat: "Piano", num: 9, msb: 0, lsb: 115, pc: 5, name: "Modern EP" },
+            { cat: "Piano", num: 10, msb: 0, lsb: 113, pc: 5, name: "Hyper Tines" },
+            { cat: "Piano", num: 11, msb: 0, lsb: 116, pc: 5, name: "New Tines" },
+            { cat: "Piano", num: 12, msb: 0, lsb: 114, pc: 5, name: "Venus EP" },
+            { cat: "Piano", num: 13, msb: 0, lsb: 113, pc: 4, name: "Tremolo EP" },
+            { cat: "Piano", num: 14, msb: 0, lsb: 114, pc: 2, name: "Rock Piano" },
+            { cat: "Piano", num: 15, msb: 0, lsb: 112, pc: 7, name: "Clavi" },
+            { cat: "Piano", num: 16, msb: 0, lsb: 113, pc: 7, name: "Wah Clavi" },
+            { cat: "Piano", num: 17, msb: 0, lsb: 112, pc: 6, name: "Harpsichord" },
+            { cat: "Piano", num: 18, msb: 0, lsb: 113, pc: 6, name: "GrandHarpsi" },
+            { cat: "Chromatic Percussion", num: 19, msb: 0, lsb: 112, pc: 11, name: "Vibraphone" },
+            { cat: "Chromatic Percussion", num: 20, msb: 0, lsb: 113, pc: 11, name: "Jazz Vibes" },
+            { cat: "Chromatic Percussion", num: 21, msb: 0, lsb: 112, pc: 12, name: "Marimba" },
+            { cat: "Chromatic Percussion", num: 22, msb: 0, lsb: 112, pc: 13, name: "Xylophone" },
+            { cat: "Chromatic Percussion", num: 23, msb: 0, lsb: 112, pc: 114, name: "Steel Drums" },
+            { cat: "Chromatic Percussion", num: 24, msb: 0, lsb: 112, pc: 8, name: "Celesta" },
+            { cat: "Chromatic Percussion", num: 25, msb: 0, lsb: 112, pc: 9, name: "Glocken" },
+            { cat: "Chromatic Percussion", num: 26, msb: 0, lsb: 112, pc: 10, name: "Music Box" },
+            { cat: "Chromatic Percussion", num: 27, msb: 0, lsb: 112, pc: 14, name: "TubularBells" },
+            { cat: "Chromatic Percussion", num: 28, msb: 0, lsb: 112, pc: 108, name: "Kalimba" },
+            { cat: "Chromatic Percussion", num: 29, msb: 0, lsb: 112, pc: 47, name: "Timpani" },
+            { cat: "Chromatic Percussion", num: 30, msb: 0, lsb: 112, pc: 15, name: "Dulcimer" },
+            { cat: "Organ", num: 31, msb: 0, lsb: 112, pc: 16, name: "Jazz Organ1" },
+            { cat: "Organ", num: 32, msb: 0, lsb: 113, pc: 16, name: "Jazz Organ2" },
+            { cat: "Organ", num: 33, msb: 0, lsb: 112, pc: 17, name: "Click Organ" },
+            { cat: "Organ", num: 34, msb: 0, lsb: 113, pc: 17, name: "Dance Organ" },
+            { cat: "Organ", num: 35, msb: 0, lsb: 115, pc: 16, name: "Drawbar Org" },
+            { cat: "Organ", num: 36, msb: 0, lsb: 115, pc: 17, name: "Mellow Draw" },
+            { cat: "Organ", num: 37, msb: 0, lsb: 116, pc: 16, name: "Bright Draw" },
+            { cat: "Organ", num: 38, msb: 0, lsb: 112, pc: 18, name: "Rock Organ1" },
+            { cat: "Organ", num: 39, msb: 0, lsb: 113, pc: 18, name: "Rock Organ2" },
+            { cat: "Organ", num: 40, msb: 0, lsb: 114, pc: 18, name: "Purple Org" },
+            { cat: "Organ", num: 41, msb: 0, lsb: 116, pc: 17, name: "60’s Organ" },
+            { cat: "Organ", num: 42, msb: 0, lsb: 117, pc: 17, name: "Blues Organ" },
+            { cat: "Organ", num: 43, msb: 0, lsb: 117, pc: 16, name: "16+1 Organ" },
+            { cat: "Organ", num: 44, msb: 0, lsb: 118, pc: 16, name: "16+2 Organ" },
+            { cat: "Organ", num: 45, msb: 0, lsb: 119, pc: 16, name: "16+4 Organ" },
+            { cat: "Organ", num: 46, msb: 0, lsb: 118, pc: 17, name: "Elec.Organ" },
+            { cat: "Organ", num: 47, msb: 0, lsb: 114, pc: 16, name: "TheatreOrg1" },
+            { cat: "Organ", num: 48, msb: 0, lsb: 114, pc: 17, name: "TheatreOrg2" },
+            { cat: "Organ", num: 49, msb: 0, lsb: 112, pc: 19, name: "Pipe Organ" },
+            { cat: "Organ", num: 50, msb: 0, lsb: 113, pc: 19, name: "ChapelOrgan" },
+            { cat: "Organ", num: 51, msb: 0, lsb: 112, pc: 20, name: "Reed Organ" },
+            { cat: "Organ", num: 52, msb: 0, lsb: 113, pc: 21, name: "Trad. Accrd" },
+            { cat: "Organ", num: 53, msb: 0, lsb: 112, pc: 21, name: "Musette" },
+            { cat: "Organ", num: 54, msb: 0, lsb: 112, pc: 23, name: "Tango Accrd" },
+            { cat: "Organ", num: 55, msb: 0, lsb: 113, pc: 23, name: "Bandoneon" },
+            { cat: "Organ", num: 56, msb: 0, lsb: 114, pc: 21, name: "Soft Accrd" },
+            { cat: "Organ", num: 57, msb: 0, lsb: 112, pc: 22, name: "Harmonica" },
+            { cat: "Guitar", num: 58, msb: 0, lsb: 112, pc: 24, name: "Classic Gtr" },
+            { cat: "Guitar", num: 59, msb: 0, lsb: 113, pc: 24, name: "Spanish Gtr" },
+            { cat: "Guitar", num: 60, msb: 0, lsb: 112, pc: 25, name: "Folk Guitar" },
+            { cat: "Guitar", num: 61, msb: 0, lsb: 113, pc: 25, name: "12StrGuitar" },
+            { cat: "Guitar", num: 62, msb: 0, lsb: 112, pc: 26, name: "Jazz Guitar" },
+            { cat: "Guitar", num: 63, msb: 0, lsb: 113, pc: 26, name: "Octave Gtr" },
+            { cat: "Guitar", num: 64, msb: 0, lsb: 114, pc: 26, name: "HawaiianGtr" },
+            { cat: "Guitar", num: 65, msb: 0, lsb: 112, pc: 27, name: "CleanGuitar" },
+            { cat: "Guitar", num: 66, msb: 0, lsb: 113, pc: 27, name: "Tremolo Gtr" },
+            { cat: "Guitar", num: 67, msb: 0, lsb: 114, pc: 27, name: "Slap Guitar" },
+            { cat: "Guitar", num: 68, msb: 0, lsb: 113, pc: 28, name: "Funk Guitar" },
+            { cat: "Guitar", num: 69, msb: 0, lsb: 112, pc: 28, name: "MutedGuitar" },
+            { cat: "Guitar", num: 70, msb: 0, lsb: 113, pc: 29, name: "FeedbackGtr" },
+            { cat: "Guitar", num: 71, msb: 0, lsb: 112, pc: 29, name: "Overdrive" },
+            { cat: "Guitar", num: 72, msb: 0, lsb: 112, pc: 30, name: "Distortion" },
+            { cat: "Guitar", num: 73, msb: 0, lsb: 115, pc: 27, name: "PedalSteel" },
+            { cat: "Bass", num: 74, msb: 0, lsb: 112, pc: 32, name: "Aco.Bass" },
+            { cat: "Bass", num: 75, msb: 0, lsb: 114, pc: 32, name: "Bass&Cymbal" },
+            { cat: "Bass", num: 76, msb: 0, lsb: 112, pc: 33, name: "FingerBass" },
+            { cat: "Bass", num: 77, msb: 0, lsb: 112, pc: 34, name: "Pick Bass" },
+            { cat: "Bass", num: 78, msb: 0, lsb: 112, pc: 35, name: "Fretless" },
+            { cat: "Bass", num: 79, msb: 0, lsb: 113, pc: 35, name: "Jaco Bass" },
+            { cat: "Bass", num: 80, msb: 0, lsb: 119, pc: 17, name: "Organ Bass" },
+            { cat: "Bass", num: 81, msb: 0, lsb: 112, pc: 36, name: "Slap Bass" },
+            { cat: "Bass", num: 82, msb: 0, lsb: 112, pc: 37, name: "Funk Bass" },
+            { cat: "Bass", num: 83, msb: 0, lsb: 113, pc: 36, name: "Fusion Bass" },
+            { cat: "Bass", num: 84, msb: 0, lsb: 112, pc: 38, name: "Synth Bass" },
+            { cat: "Bass", num: 85, msb: 0, lsb: 112, pc: 39, name: "Analog Bass" },
+            { cat: "Bass", num: 86, msb: 0, lsb: 113, pc: 39, name: "Dance Bass" },
+            { cat: "Bass", num: 87, msb: 0, lsb: 113, pc: 38, name: "Hi Q Bass" },
+            { cat: "Bass", num: 88, msb: 0, lsb: 114, pc: 38, name: "Rave Bass" },
+            { cat: "Solo Strings", num: 89, msb: 0, lsb: 112, pc: 40, name: "Solo Violin" },
+            { cat: "Solo Strings", num: 90, msb: 0, lsb: 113, pc: 40, name: "Soft Violin" },
+            { cat: "Solo Strings", num: 91, msb: 0, lsb: 112, pc: 110, name: "Fiddle" },
+            { cat: "Solo Strings", num: 92, msb: 0, lsb: 112, pc: 41, name: "Viola" },
+            { cat: "Solo Strings", num: 93, msb: 0, lsb: 112, pc: 42, name: "Cello" },
+            { cat: "Solo Strings", num: 94, msb: 0, lsb: 112, pc: 43, name: "Contrabass" },
+            { cat: "Solo Strings", num: 95, msb: 0, lsb: 112, pc: 46, name: "Harp" },
+            { cat: "Solo Strings", num: 96, msb: 0, lsb: 113, pc: 46, name: "Hackbrett" },
+            { cat: "Solo Strings", num: 97, msb: 0, lsb: 112, pc: 106, name: "Shamisen" },
+            { cat: "Solo Strings", num: 98, msb: 0, lsb: 112, pc: 107, name: "Koto" },
+            { cat: "Solo Strings", num: 99, msb: 0, lsb: 112, pc: 104, name: "Sitar" },
+            { cat: "Solo Strings", num: 100, msb: 0, lsb: 112, pc: 105, name: "Banjo" },
+            { cat: "Ensemble", num: 101, msb: 0, lsb: 112, pc: 48, name: "Strings" },
+            { cat: "Ensemble", num: 102, msb: 0, lsb: 113, pc: 48, name: "OrchStrings" },
+            { cat: "Ensemble", num: 103, msb: 0, lsb: 114, pc: 48, name: "Symphon. Str" },
+            { cat: "Ensemble", num: 104, msb: 0, lsb: 113, pc: 49, name: "SlowStrings" },
+            { cat: "Ensemble", num: 105, msb: 0, lsb: 114, pc: 49, name: "Str.Quartet" },
+            { cat: "Ensemble", num: 106, msb: 0, lsb: 115, pc: 48, name: "ConcertoStr" },
+            { cat: "Ensemble", num: 107, msb: 0, lsb: 115, pc: 49, name: "MarcatoStrs" },
+            { cat: "Ensemble", num: 108, msb: 0, lsb: 112, pc: 49, name: "ChamberStrs" },
+            { cat: "Ensemble", num: 109, msb: 0, lsb: 112, pc: 44, name: "TremoloStrs" },
+            { cat: "Ensemble", num: 110, msb: 0, lsb: 112, pc: 45, name: "PizzStrings" },
+            { cat: "Ensemble", num: 111, msb: 0, lsb: 112, pc: 50, name: "Syn Strings" },
+            { cat: "Ensemble", num: 112, msb: 0, lsb: 112, pc: 51, name: "Analog Strs" },
+            { cat: "Ensemble", num: 113, msb: 0, lsb: 112, pc: 52, name: "Choir" },
+            { cat: "Ensemble", num: 114, msb: 0, lsb: 112, pc: 54, name: "Air Choir" },
+            { cat: "Ensemble", num: 115, msb: 0, lsb: 113, pc: 52, name: "Vocal Ensbl" },
+            { cat: "Ensemble", num: 116, msb: 0, lsb: 112, pc: 53, name: "Vox Humana" },
+            { cat: "Ensemble", num: 117, msb: 0, lsb: 113, pc: 53, name: "Gothic Vox" },
+            { cat: "Ensemble", num: 118, msb: 0, lsb: 112, pc: 55, name: "Orch.Hit" },
+            { cat: "Solo Brass", num: 119, msb: 0, lsb: 112, pc: 56, name: "SoloTrumpet" },
+            { cat: "Solo Brass", num: 120, msb: 0, lsb: 114, pc: 56, name: "SoftTrumpet" },
+            { cat: "Solo Brass", num: 121, msb: 0, lsb: 113, pc: 56, name: "Flugel Horn" },
+            { cat: "Solo Brass", num: 122, msb: 0, lsb: 112, pc: 59, name: "Muted Trp" },
+            { cat: "Solo Brass", num: 123, msb: 0, lsb: 112, pc: 57, name: "Trombone" },
+            { cat: "Solo Brass", num: 124, msb: 0, lsb: 114, pc: 57, name: "MelTrombone" },
+            { cat: "Solo Brass", num: 125, msb: 0, lsb: 112, pc: 60, name: "French Horn" },
+            { cat: "Solo Brass", num: 126, msb: 0, lsb: 112, pc: 58, name: "Tuba" },
+            { cat: "Brass Ensemble", num: 127, msb: 0, lsb: 113, pc: 61, name: "BigBandBrs" },
+            { cat: "Brass Ensemble", num: 128, msb: 0, lsb: 112, pc: 61, name: "BrasSection" },
+            { cat: "Brass Ensemble", num: 129, msb: 0, lsb: 116, pc: 61, name: "MellowBrass" },
+            { cat: "Brass Ensemble", num: 130, msb: 0, lsb: 117, pc: 61, name: "Small Brass" },
+            { cat: "Brass Ensemble", num: 131, msb: 0, lsb: 118, pc: 61, name: "Pop Brass" },
+            { cat: "Brass Ensemble", num: 132, msb: 0, lsb: 119, pc: 61, name: "MellowHorns" },
+            { cat: "Brass Ensemble", num: 133, msb: 0, lsb: 113, pc: 59, name: "BallroomBrs" },
+            { cat: "Brass Ensemble", num: 134, msb: 0, lsb: 114, pc: 61, name: "Full Horns" },
+            { cat: "Brass Ensemble", num: 135, msb: 0, lsb: 115, pc: 61, name: "High Brass" },
+            { cat: "Brass Ensemble", num: 136, msb: 0, lsb: 113, pc: 57, name: "Trb.Section" },
+            { cat: "Brass Ensemble", num: 137, msb: 0, lsb: 112, pc: 62, name: "Synth Brass" },
+            { cat: "Brass Ensemble", num: 138, msb: 0, lsb: 112, pc: 63, name: "Analog Brs" },
+            { cat: "Brass Ensemble", num: 139, msb: 0, lsb: 113, pc: 62, name: "Jump Brass" },
+            { cat: "Brass Ensemble", num: 140, msb: 0, lsb: 114, pc: 62, name: "TechnoBrass" },
+            { cat: "Reed", num: 141, msb: 0, lsb: 112, pc: 64, name: "Soprano Sax" },
+            { cat: "Reed", num: 142, msb: 0, lsb: 112, pc: 65, name: "Alto Sax" },
+            { cat: "Reed", num: 143, msb: 0, lsb: 113, pc: 65, name: "BreathyAlto" },
+            { cat: "Reed", num: 144, msb: 0, lsb: 112, pc: 66, name: "Tenor Sax" },
+            { cat: "Reed", num: 145, msb: 0, lsb: 114, pc: 66, name: "BreathTenor" },
+            { cat: "Reed", num: 146, msb: 0, lsb: 112, pc: 67, name: "BaritoneSax" },
+            { cat: "Reed", num: 147, msb: 0, lsb: 116, pc: 66, name: "Sax Section" },
+            { cat: "Reed", num: 148, msb: 0, lsb: 112, pc: 71, name: "Clarinet" },
+            { cat: "Reed", num: 149, msb: 0, lsb: 113, pc: 71, name: "MelClarinet" },
+            { cat: "Reed", num: 150, msb: 0, lsb: 113, pc: 66, name: "WoodwindEns" },
+            { cat: "Reed", num: 151, msb: 0, lsb: 115, pc: 66, name: "Brass Combo" },
+            { cat: "Reed", num: 152, msb: 0, lsb: 112, pc: 68, name: "Oboe" },
+            { cat: "Reed", num: 153, msb: 0, lsb: 112, pc: 69, name: "EnglishHorn" },
+            { cat: "Reed", num: 154, msb: 0, lsb: 112, pc: 70, name: "Bassoon" },
+            { cat: "Reed", num: 155, msb: 0, lsb: 112, pc: 109, name: "Bagpipe" },
+            { cat: "Pipe", num: 156, msb: 0, lsb: 112, pc: 73, name: "Flute" },
+            { cat: "Pipe", num: 157, msb: 0, lsb: 112, pc: 75, name: "Pan Flute" },
+            { cat: "Pipe", num: 158, msb: 0, lsb: 112, pc: 72, name: "Piccolo" },
+            { cat: "Pipe", num: 159, msb: 0, lsb: 113, pc: 73, name: "EthnicFlute" },
+            { cat: "Pipe", num: 160, msb: 0, lsb: 112, pc: 77, name: "Shakuhachi" },
+            { cat: "Pipe", num: 161, msb: 0, lsb: 112, pc: 78, name: "Whistle" },
+            { cat: "Pipe", num: 162, msb: 0, lsb: 112, pc: 74, name: "Recorder" },
+            { cat: "Pipe", num: 163, msb: 0, lsb: 112, pc: 79, name: "Ocarina" },
+            { cat: "Synth Lead", num: 164, msb: 0, lsb: 112, pc: 80, name: "Square Lead" },
+            { cat: "Synth Lead", num: 165, msb: 0, lsb: 112, pc: 81, name: "Saw.Lead" },
+            { cat: "Synth Lead", num: 166, msb: 0, lsb: 113, pc: 81, name: "Big Lead" },
+            { cat: "Synth Lead", num: 167, msb: 0, lsb: 112, pc: 98, name: "Stardust" },
+            { cat: "Synth Lead", num: 168, msb: 0, lsb: 114, pc: 81, name: "Blaster" },
+            { cat: "Synth Lead", num: 169, msb: 0, lsb: 115, pc: 81, name: "Analogon" },
+            { cat: "Synth Lead", num: 170, msb: 0, lsb: 113, pc: 80, name: "Vintage Ld" },
+            { cat: "Synth Lead", num: 171, msb: 0, lsb: 113, pc: 98, name: "Sun Bell" },
+            { cat: "Synth Lead", num: 172, msb: 0, lsb: 112, pc: 83, name: "Aero Lead" },
+            { cat: "Synth Lead", num: 173, msb: 0, lsb: 116, pc: 81, name: "Fire Wire" },
+            { cat: "Synth Lead", num: 174, msb: 0, lsb: 114, pc: 80, name: "Mini Lead" },
+            { cat: "Synth Lead", num: 175, msb: 0, lsb: 115, pc: 80, name: "Vinylead" },
+            { cat: "Synth Lead", num: 176, msb: 0, lsb: 117, pc: 81, name: "Warp" },
+            { cat: "Synth Lead", num: 177, msb: 0, lsb: 116, pc: 80, name: "Hi Bias" },
+            { cat: "Synth Lead", num: 178, msb: 0, lsb: 117, pc: 80, name: "Meta Wood" },
+            { cat: "Synth Lead", num: 179, msb: 0, lsb: 118, pc: 80, name: "Tiny Lead" },
+            { cat: "Synth Lead", num: 180, msb: 0, lsb: 118, pc: 81, name: "Sub Aqua" },
+            { cat: "Synth Lead", num: 181, msb: 0, lsb: 119, pc: 81, name: "Fargo" },
+            { cat: "Synth Pad", num: 182, msb: 0, lsb: 113, pc: 94, name: "Insomnia" },
+            { cat: "Synth Pad", num: 183, msb: 0, lsb: 112, pc: 90, name: "Krypton" },
+            { cat: "Synth Pad", num: 184, msb: 0, lsb: 113, pc: 99, name: "Cyber Pad" },
+            { cat: "Synth Pad", num: 185, msb: 0, lsb: 112, pc: 95, name: "Wave 2001" },
+            { cat: "Synth Pad", num: 186, msb: 0, lsb: 112, pc: 94, name: "Equinox" },
+            { cat: "Synth Pad", num: 187, msb: 0, lsb: 114, pc: 88, name: "Stargate" },
+            { cat: "Synth Pad", num: 188, msb: 0, lsb: 112, pc: 92, name: "DX Pad" },
+            { cat: "Synth Pad", num: 189, msb: 0, lsb: 112, pc: 93, name: "Loch Ness" },
+            { cat: "Synth Pad", num: 190, msb: 0, lsb: 112, pc: 88, name: "Fantasia" },
+            { cat: "Synth Pad", num: 191, msb: 0, lsb: 115, pc: 88, name: "Golden Age" },
+            { cat: "Synth Pad", num: 192, msb: 0, lsb: 112, pc: 91, name: "Xenon Pad" },
+            { cat: "Synth Pad", num: 193, msb: 0, lsb: 112, pc: 89, name: "Area 51" },
+            { cat: "Synth Pad", num: 194, msb: 0, lsb: 112, pc: 99, name: "Atmosphere" },
+            { cat: "Synth Pad", num: 195, msb: 0, lsb: 113, pc: 89, name: "Dark Moon" },
+            { cat: "Synth Pad", num: 196, msb: 0, lsb: 115, pc: 94, name: "Ionosphere" },
+            { cat: "Synth Pad", num: 197, msb: 0, lsb: 113, pc: 93, name: "Phase IV" },
+            { cat: "Synth Pad", num: 198, msb: 0, lsb: 113, pc: 88, name: "Symbiont" },
+            { cat: "Synth Pad", num: 199, msb: 0, lsb: 114, pc: 94, name: "Solaris" },
+            { cat: "Synth Pad", num: 200, msb: 0, lsb: 113, pc: 95, name: "Transform" },
+            { cat: "Drum Kits", num: 201, msb: 127, lsb: 0, pc: 0, name: "Std.Kit1" },
+            { cat: "Drum Kits", num: 202, msb: 127, lsb: 0, pc: 1, name: "Std.Kit2" },
+            { cat: "Drum Kits", num: 203, msb: 127, lsb: 0, pc: 8, name: "Room Kit" },
+            { cat: "Drum Kits", num: 204, msb: 127, lsb: 0, pc: 16, name: "Rock Kit" },
+            { cat: "Drum Kits", num: 205, msb: 127, lsb: 0, pc: 24, name: "Electro Kit" },
+            { cat: "Drum Kits", num: 206, msb: 127, lsb: 0, pc: 25, name: "Analog Kit" },
+            { cat: "Drum Kits", num: 207, msb: 127, lsb: 0, pc: 27, name: "Dance Kit" },
+            { cat: "Drum Kits", num: 208, msb: 127, lsb: 0, pc: 32, name: "Jazz Kit" },
+            { cat: "Drum Kits", num: 209, msb: 127, lsb: 0, pc: 40, name: "Brush Kit" },
+            { cat: "Drum Kits", num: 210, msb: 127, lsb: 0, pc: 48, name: "Classic Kit" },
+            { cat: "Drum Kits", num: 211, msb: 126, lsb: 0, pc: 0, name: "SFX Kit1" },
+            { cat: "Drum Kits", num: 212, msb: 126, lsb: 0, pc: 1, name: "SFX Kit2" },
+            { cat: "Piano", num: 213, msb: 0, lsb: 0, pc: 0, name: "GrandPno" },
+            { cat: "Piano", num: 214, msb: 0, lsb: 1, pc: 0, name: "GrndPnoK" },
+            { cat: "Piano", num: 215, msb: 0, lsb: 18, pc: 0, name: "MelloGrP" },
+            { cat: "Piano", num: 216, msb: 0, lsb: 40, pc: 0, name: "PianoStr" },
+            { cat: "Piano", num: 217, msb: 0, lsb: 41, pc: 0, name: "Dream" },
+            { cat: "Piano", num: 218, msb: 0, lsb: 0, pc: 1, name: "BritePno" },
+            { cat: "Piano", num: 219, msb: 0, lsb: 1, pc: 1, name: "BritPnoK" },
+            { cat: "Piano", num: 220, msb: 0, lsb: 0, pc: 2, name: "E.Grand" },
+            { cat: "Piano", num: 221, msb: 0, lsb: 1, pc: 2, name: "ElGrPnoK" },
+            { cat: "Piano", num: 222, msb: 0, lsb: 32, pc: 2, name: "Det.CP80" },
+            { cat: "Piano", num: 223, msb: 0, lsb: 40, pc: 2, name: "ElGrPno1" },
+            { cat: "Piano", num: 224, msb: 0, lsb: 41, pc: 2, name: "ElGrPno2" },
+            { cat: "Piano", num: 225, msb: 0, lsb: 0, pc: 3, name: "HnkyTonk" },
+            { cat: "Piano", num: 226, msb: 0, lsb: 1, pc: 3, name: "HnkyTnkK" },
+            { cat: "Piano", num: 227, msb: 0, lsb: 0, pc: 4, name: "E.Piano1" },
+            { cat: "Piano", num: 228, msb: 0, lsb: 1, pc: 4, name: "El.Pno1K" },
+            { cat: "Piano", num: 229, msb: 0, lsb: 18, pc: 4, name: "MelloEP1" },
+            { cat: "Piano", num: 230, msb: 0, lsb: 32, pc: 4, name: "Chor.EP1" },
+            { cat: "Piano", num: 231, msb: 0, lsb: 40, pc: 4, name: "HardEl.P" },
+            { cat: "Piano", num: 232, msb: 0, lsb: 45, pc: 4, name: "VX El.P1" },
+            { cat: "Piano", num: 233, msb: 0, lsb: 64, pc: 4, name: "60sEl.P" },
+            { cat: "Piano", num: 234, msb: 0, lsb: 0, pc: 5, name: "E.Piano2" },
+            { cat: "Piano", num: 235, msb: 0, lsb: 1, pc: 5, name: "El.Pno2K" },
+            { cat: "Piano", num: 236, msb: 0, lsb: 32, pc: 5, name: "Chor.EP2" },
+            { cat: "Piano", num: 237, msb: 0, lsb: 33, pc: 5, name: "DX Hard" },
+            { cat: "Piano", num: 238, msb: 0, lsb: 34, pc: 5, name: "DXLegend" },
+            { cat: "Piano", num: 239, msb: 0, lsb: 40, pc: 5, name: "DX Phase" },
+            { cat: "Piano", num: 240, msb: 0, lsb: 41, pc: 5, name: "DX+Analg" },
+            { cat: "Piano", num: 241, msb: 0, lsb: 42, pc: 5, name: "DXKotoEP" },
+            { cat: "Piano", num: 242, msb: 0, lsb: 45, pc: 5, name: "VX El.P2" },
+            { cat: "Piano", num: 243, msb: 0, lsb: 0, pc: 6, name: "Harpsi." },
+            { cat: "Piano", num: 244, msb: 0, lsb: 1, pc: 6, name: "Harpsi.K" },
+            { cat: "Piano", num: 245, msb: 0, lsb: 25, pc: 6, name: "Harpsi.2" },
+            { cat: "Piano", num: 246, msb: 0, lsb: 35, pc: 6, name: "Harpsi.3" },
+            { cat: "Piano", num: 247, msb: 0, lsb: 0, pc: 7, name: "Clavi." },
+            { cat: "Piano", num: 248, msb: 0, lsb: 1, pc: 7, name: "Clavi. K" },
+            { cat: "Piano", num: 249, msb: 0, lsb: 27, pc: 7, name: "ClaviWah" },
+            { cat: "Piano", num: 250, msb: 0, lsb: 64, pc: 7, name: "PulseClv" },
+            { cat: "Piano", num: 251, msb: 0, lsb: 65, pc: 7, name: "PierceCl" },
+            { cat: "Chromatic Percussion", num: 252, msb: 0, lsb: 0, pc: 8, name: "Celesta" },
+            { cat: "Chromatic Percussion", num: 253, msb: 0, lsb: 0, pc: 9, name: "Glocken" },
+            { cat: "Chromatic Percussion", num: 254, msb: 0, lsb: 0, pc: 10, name: "MusicBox" },
+            { cat: "Chromatic Percussion", num: 255, msb: 0, lsb: 64, pc: 10, name: "Orgel" },
+            { cat: "Chromatic Percussion", num: 256, msb: 0, lsb: 0, pc: 11, name: "Vibes" },
+            { cat: "Chromatic Percussion", num: 257, msb: 0, lsb: 1, pc: 11, name: "VibesK" },
+            { cat: "Chromatic Percussion", num: 258, msb: 0, lsb: 45, pc: 11, name: "HardVibe" },
+            { cat: "Chromatic Percussion", num: 259, msb: 0, lsb: 0, pc: 12, name: "Marimba" },
+            { cat: "Chromatic Percussion", num: 260, msb: 0, lsb: 1, pc: 12, name: "MarimbaK" },
+            { cat: "Chromatic Percussion", num: 261, msb: 0, lsb: 64, pc: 12, name: "SineMrmb" },
+            { cat: "Chromatic Percussion", num: 262, msb: 0, lsb: 97, pc: 12, name: "Balafon2" },
+            { cat: "Chromatic Percussion", num: 263, msb: 0, lsb: 98, pc: 12, name: "Log Drum" },
+            { cat: "Chromatic Percussion", num: 264, msb: 0, lsb: 0, pc: 13, name: "Xylophon" },
+            { cat: "Chromatic Percussion", num: 265, msb: 0, lsb: 0, pc: 14, name: "TubulBel" },
+            { cat: "Chromatic Percussion", num: 266, msb: 0, lsb: 96, pc: 14, name: "ChrchBel" },
+            { cat: "Chromatic Percussion", num: 267, msb: 0, lsb: 97, pc: 14, name: "Carillon" },
+            { cat: "Chromatic Percussion", num: 268, msb: 0, lsb: 0, pc: 15, name: "Dulcimer" },
+            { cat: "Chromatic Percussion", num: 269, msb: 0, lsb: 35, pc: 15, name: "Dulcimr2" },
+            { cat: "Chromatic Percussion", num: 270, msb: 0, lsb: 96, pc: 15, name: "Cimbalom" },
+            { cat: "Chromatic Percussion", num: 271, msb: 0, lsb: 97, pc: 15, name: "Santur" },
+            { cat: "Organ", num: 272, msb: 0, lsb: 0, pc: 16, name: "DrawOrgn" },
+            { cat: "Organ", num: 273, msb: 0, lsb: 32, pc: 16, name: "DetDrwOr" },
+            { cat: "Organ", num: 274, msb: 0, lsb: 33, pc: 16, name: "60sDrOr1" },
+            { cat: "Organ", num: 275, msb: 0, lsb: 34, pc: 16, name: "60sDrOr2" },
+            { cat: "Organ", num: 276, msb: 0, lsb: 35, pc: 16, name: "70sDrOr1" },
+            { cat: "Organ", num: 277, msb: 0, lsb: 36, pc: 16, name: "DrawOrg2" },
+            { cat: "Organ", num: 278, msb: 0, lsb: 37, pc: 16, name: "60sDrOr3" },
+            { cat: "Organ", num: 279, msb: 0, lsb: 38, pc: 16, name: "EvenBar" },
+            { cat: "Organ", num: 280, msb: 0, lsb: 40, pc: 16, name: "16+2’2/3" },
+            { cat: "Organ", num: 281, msb: 0, lsb: 64, pc: 16, name: "Organ Ba" },
+            { cat: "Organ", num: 282, msb: 0, lsb: 65, pc: 16, name: "70sDrOr2" },
+            { cat: "Organ", num: 283, msb: 0, lsb: 66, pc: 16, name: "CheezOrg" },
+            { cat: "Organ", num: 284, msb: 0, lsb: 67, pc: 16, name: "DrawOrg3" },
+            { cat: "Organ", num: 285, msb: 0, lsb: 0, pc: 17, name: "PercOrgn" },
+            { cat: "Organ", num: 286, msb: 0, lsb: 24, pc: 17, name: "70sPcOr1" },
+            { cat: "Organ", num: 287, msb: 0, lsb: 32, pc: 17, name: "DetPrcOr" },
+            { cat: "Organ", num: 288, msb: 0, lsb: 33, pc: 17, name: "LiteOrg" },
+            { cat: "Organ", num: 289, msb: 0, lsb: 37, pc: 17, name: "PercOrg2" },
+            { cat: "Organ", num: 290, msb: 0, lsb: 0, pc: 18, name: "RockOrgn" },
+            { cat: "Organ", num: 291, msb: 0, lsb: 64, pc: 18, name: "RotaryOr" },
+            { cat: "Organ", num: 292, msb: 0, lsb: 65, pc: 18, name: "SloRotar" },
+            { cat: "Organ", num: 293, msb: 0, lsb: 66, pc: 18, name: "FstRotar" },
+            { cat: "Organ", num: 294, msb: 0, lsb: 0, pc: 19, name: "ChrchOrg" },
+            { cat: "Organ", num: 295, msb: 0, lsb: 32, pc: 19, name: "ChurOrg3" },
+            { cat: "Organ", num: 296, msb: 0, lsb: 35, pc: 19, name: "ChurOrg2" },
+            { cat: "Organ", num: 297, msb: 0, lsb: 40, pc: 19, name: "NotreDam" },
+            { cat: "Organ", num: 298, msb: 0, lsb: 64, pc: 19, name: "OrgFlute" },
+            { cat: "Organ", num: 299, msb: 0, lsb: 65, pc: 19, name: "TrmOrgFl" },
+            { cat: "Organ", num: 300, msb: 0, lsb: 0, pc: 20, name: "ReedOrgn" },
+            { cat: "Organ", num: 301, msb: 0, lsb: 40, pc: 20, name: "Puff Org" },
+            { cat: "Organ", num: 302, msb: 0, lsb: 0, pc: 21, name: "Acordion" },
+            { cat: "Organ", num: 303, msb: 0, lsb: 32, pc: 21, name: "AccordIt" },
+            { cat: "Organ", num: 304, msb: 0, lsb: 0, pc: 22, name: "Harmnica" },
+            { cat: "Organ", num: 305, msb: 0, lsb: 32, pc: 22, name: "Harmo 2" },
+            { cat: "Organ", num: 306, msb: 0, lsb: 0, pc: 23, name: "TangoAcd" },
+            { cat: "Organ", num: 307, msb: 0, lsb: 64, pc: 23, name: "TngoAcd2" },
+            { cat: "Guitar", num: 308, msb: 0, lsb: 0, pc: 24, name: "NylonGtr" },
+            { cat: "Guitar", num: 309, msb: 0, lsb: 16, pc: 24, name: "NylonGt2" },
+            { cat: "Guitar", num: 310, msb: 0, lsb: 25, pc: 24, name: "NylonGt3" },
+            { cat: "Guitar", num: 311, msb: 0, lsb: 43, pc: 24, name: "VelGtHrm" },
+            { cat: "Guitar", num: 312, msb: 0, lsb: 96, pc: 24, name: "Ukulele" },
+            { cat: "Guitar", num: 313, msb: 0, lsb: 0, pc: 25, name: "SteelGtr" },
+            { cat: "Guitar", num: 314, msb: 0, lsb: 16, pc: 25, name: "SteelGt2" },
+            { cat: "Guitar", num: 315, msb: 0, lsb: 35, pc: 25, name: "12StrGtr" },
+            { cat: "Guitar", num: 316, msb: 0, lsb: 40, pc: 25, name: "Nyln&Stl" },
+            { cat: "Guitar", num: 317, msb: 0, lsb: 41, pc: 25, name: "Stl&Body" },
+            { cat: "Guitar", num: 318, msb: 0, lsb: 96, pc: 25, name: "Mandolin" },
+            { cat: "Guitar", num: 319, msb: 0, lsb: 0, pc: 26, name: "Jazz Gtr" },
+            { cat: "Guitar", num: 320, msb: 0, lsb: 18, pc: 26, name: "MelloGtr" },
+            { cat: "Guitar", num: 321, msb: 0, lsb: 32, pc: 26, name: "JazzAmp" },
+            { cat: "Guitar", num: 322, msb: 0, lsb: 0, pc: 27, name: "CleanGtr" },
+            { cat: "Guitar", num: 323, msb: 0, lsb: 32, pc: 27, name: "ChorusGt" },
+            { cat: "Guitar", num: 324, msb: 0, lsb: 0, pc: 28, name: "Mute.Gtr" },
+            { cat: "Guitar", num: 325, msb: 0, lsb: 40, pc: 28, name: "FunkGtr1" },
+            { cat: "Guitar", num: 326, msb: 0, lsb: 41, pc: 28, name: "MuteStlG" },
+            { cat: "Guitar", num: 327, msb: 0, lsb: 43, pc: 28, name: "FunkGtr2" },
+            { cat: "Guitar", num: 328, msb: 0, lsb: 45, pc: 28, name: "Jazz Man" },
+            { cat: "Guitar", num: 329, msb: 0, lsb: 0, pc: 29, name: "Ovrdrive" },
+            { cat: "Guitar", num: 330, msb: 0, lsb: 43, pc: 29, name: "Gt.Pinch" },
+            { cat: "Guitar", num: 331, msb: 0, lsb: 0, pc: 30, name: "Dist.Gtr" },
+            { cat: "Guitar", num: 332, msb: 0, lsb: 40, pc: 30, name: "FeedbkGt" },
+            { cat: "Guitar", num: 333, msb: 0, lsb: 41, pc: 30, name: "FeedbGt2" },
+            { cat: "Guitar", num: 334, msb: 0, lsb: 0, pc: 31, name: "GtrHarmo" },
+            { cat: "Guitar", num: 335, msb: 0, lsb: 65, pc: 31, name: "GtFeedbk" },
+            { cat: "Guitar", num: 336, msb: 0, lsb: 66, pc: 31, name: "GtrHrmo2" },
+            { cat: "Bass", num: 337, msb: 0, lsb: 0, pc: 32, name: "Aco.Bass" },
+            { cat: "Bass", num: 338, msb: 0, lsb: 40, pc: 32, name: "JazzRthm" },
+            { cat: "Bass", num: 339, msb: 0, lsb: 45, pc: 32, name: "VXUprght" },
+            { cat: "Bass", num: 340, msb: 0, lsb: 0, pc: 33, name: "FngrBass" },
+            { cat: "Bass", num: 341, msb: 0, lsb: 18, pc: 33, name: "FingrDrk" },
+            { cat: "Bass", num: 342, msb: 0, lsb: 27, pc: 33, name: "FlangeBa" },
+            { cat: "Bass", num: 343, msb: 0, lsb: 40, pc: 33, name: "Ba&DstEG" },
+            { cat: "Bass", num: 344, msb: 0, lsb: 43, pc: 33, name: "FngrSlap" },
+            { cat: "Bass", num: 345, msb: 0, lsb: 45, pc: 33, name: "FngBass2" },
+            { cat: "Bass", num: 346, msb: 0, lsb: 65, pc: 33, name: "ModAlem" },
+            { cat: "Bass", num: 347, msb: 0, lsb: 0, pc: 34, name: "PickBass" },
+            { cat: "Bass", num: 348, msb: 0, lsb: 28, pc: 34, name: "MutePkBa" },
+            { cat: "Bass", num: 349, msb: 0, lsb: 0, pc: 35, name: "Fretless" },
+            { cat: "Bass", num: 350, msb: 0, lsb: 32, pc: 35, name: "Fretles2" },
+            { cat: "Bass", num: 351, msb: 0, lsb: 33, pc: 35, name: "Fretles3" },
+            { cat: "Bass", num: 352, msb: 0, lsb: 34, pc: 35, name: "Fretles4" },
+            { cat: "Bass", num: 353, msb: 0, lsb: 96, pc: 35, name: "SynFretl" },
+            { cat: "Bass", num: 354, msb: 0, lsb: 97, pc: 35, name: "Smooth" },
+            { cat: "Bass", num: 355, msb: 0, lsb: 0, pc: 36, name: "SlapBas1" },
+            { cat: "Bass", num: 356, msb: 0, lsb: 27, pc: 36, name: "ResoSlap" },
+            { cat: "Bass", num: 357, msb: 0, lsb: 32, pc: 36, name: "PunchThm" },
+            { cat: "Bass", num: 358, msb: 0, lsb: 0, pc: 37, name: "SlapBas2" },
+            { cat: "Bass", num: 359, msb: 0, lsb: 43, pc: 37, name: "VeloSlap" },
+            { cat: "Bass", num: 360, msb: 0, lsb: 0, pc: 38, name: "SynBass1" },
+            { cat: "Bass", num: 361, msb: 0, lsb: 18, pc: 38, name: "SynBa1Dk" },
+            { cat: "Bass", num: 362, msb: 0, lsb: 20, pc: 38, name: "FastResB" },
+            { cat: "Bass", num: 363, msb: 0, lsb: 24, pc: 38, name: "AcidBass" },
+            { cat: "Bass", num: 364, msb: 0, lsb: 35, pc: 38, name: "Clv Bass" },
+            { cat: "Bass", num: 365, msb: 0, lsb: 40, pc: 38, name: "TeknoBa" },
+            { cat: "Bass", num: 366, msb: 0, lsb: 64, pc: 38, name: "Oscar" },
+            { cat: "Bass", num: 367, msb: 0, lsb: 65, pc: 38, name: "SqrBass" },
+            { cat: "Bass", num: 368, msb: 0, lsb: 66, pc: 38, name: "RubberBa" },
+            { cat: "Bass", num: 369, msb: 0, lsb: 96, pc: 38, name: "Hammer" },
+            { cat: "Bass", num: 370, msb: 0, lsb: 0, pc: 39, name: "SynBass2" },
+            { cat: "Bass", num: 371, msb: 0, lsb: 6, pc: 39, name: "MelloSB1" },
+            { cat: "Bass", num: 372, msb: 0, lsb: 12, pc: 39, name: "Seq Bass" },
+            { cat: "Bass", num: 373, msb: 0, lsb: 18, pc: 39, name: "ClkSynBa" },
+            { cat: "Bass", num: 374, msb: 0, lsb: 19, pc: 39, name: "SynBa2Dk" },
+            { cat: "Bass", num: 375, msb: 0, lsb: 32, pc: 39, name: "SmthBa 2" },
+            { cat: "Bass", num: 376, msb: 0, lsb: 40, pc: 39, name: "ModulrBa" },
+            { cat: "Bass", num: 377, msb: 0, lsb: 41, pc: 39, name: "DX Bass" },
+            { cat: "Bass", num: 378, msb: 0, lsb: 64, pc: 39, name: "X WireBa" },
+            { cat: "Strings", num: 379, msb: 0, lsb: 0, pc: 40, name: "Violin" },
+            { cat: "Strings", num: 380, msb: 0, lsb: 8, pc: 40, name: "SlowVln" },
+            { cat: "Strings", num: 381, msb: 0, lsb: 0, pc: 41, name: "Viola" },
+            { cat: "Strings", num: 382, msb: 0, lsb: 0, pc: 42, name: "Cello" },
+            { cat: "Strings", num: 383, msb: 0, lsb: 0, pc: 43, name: "Contrabs" },
+            { cat: "Strings", num: 384, msb: 0, lsb: 0, pc: 44, name: "Trem.Str" },
+            { cat: "Strings", num: 385, msb: 0, lsb: 8, pc: 44, name: "SlowTrStr" },
+            { cat: "Strings", num: 386, msb: 0, lsb: 40, pc: 44, name: "Susp Str" },
+            { cat: "Strings", num: 387, msb: 0, lsb: 0, pc: 45, name: "Pizz.Str" },
+            { cat: "Strings", num: 388, msb: 0, lsb: 0, pc: 46, name: "Harp" },
+            { cat: "Strings", num: 389, msb: 0, lsb: 40, pc: 46, name: "YangChin" },
+            { cat: "Strings", num: 390, msb: 0, lsb: 0, pc: 47, name: "Timpani" },
+            { cat: "Ensemble", num: 391, msb: 0, lsb: 0, pc: 48, name: "Strings1" },
+            { cat: "Ensemble", num: 392, msb: 0, lsb: 3, pc: 48, name: "S.Strngs" },
+            { cat: "Ensemble", num: 393, msb: 0, lsb: 8, pc: 48, name: "SlowStr" },
+            { cat: "Ensemble", num: 394, msb: 0, lsb: 24, pc: 48, name: "ArcoStr" },
+            { cat: "Ensemble", num: 395, msb: 0, lsb: 35, pc: 48, name: "60sStrng" },
+            { cat: "Ensemble", num: 396, msb: 0, lsb: 40, pc: 48, name: "Orchestr" },
+            { cat: "Ensemble", num: 397, msb: 0, lsb: 41, pc: 48, name: "Orchstr2" },
+            { cat: "Ensemble", num: 398, msb: 0, lsb: 42, pc: 48, name: "TremOrch" },
+            { cat: "Ensemble", num: 399, msb: 0, lsb: 45, pc: 48, name: "VeloStr" },
+            { cat: "Ensemble", num: 400, msb: 0, lsb: 0, pc: 49, name: "Strings2" },
+            { cat: "Ensemble", num: 401, msb: 0, lsb: 3, pc: 49, name: "S.SlwStr" },
+            { cat: "Ensemble", num: 402, msb: 0, lsb: 8, pc: 49, name: "LegatoSt" },
+            { cat: "Ensemble", num: 403, msb: 0, lsb: 40, pc: 49, name: "Warm Str" },
+            { cat: "Ensemble", num: 404, msb: 0, lsb: 41, pc: 49, name: "Kingdom" },
+            { cat: "Ensemble", num: 405, msb: 0, lsb: 64, pc: 49, name: "70s Str" },
+            { cat: "Ensemble", num: 406, msb: 0, lsb: 65, pc: 49, name: "Str Ens3" },
+            { cat: "Ensemble", num: 407, msb: 0, lsb: 0, pc: 50, name: "Syn.Str1" },
+            { cat: "Ensemble", num: 408, msb: 0, lsb: 27, pc: 50, name: "ResoStr" },
+            { cat: "Ensemble", num: 409, msb: 0, lsb: 64, pc: 50, name: "Syn Str4" },
+            { cat: "Ensemble", num: 410, msb: 0, lsb: 65, pc: 50, name: "SS Str" },
+            { cat: "Ensemble", num: 411, msb: 0, lsb: 0, pc: 51, name: "Syn.Str2" },
+            { cat: "Ensemble", num: 412, msb: 0, lsb: 0, pc: 52, name: "ChoirAah" },
+            { cat: "Ensemble", num: 413, msb: 0, lsb: 3, pc: 52, name: "S.Choir" },
+            { cat: "Ensemble", num: 414, msb: 0, lsb: 16, pc: 52, name: "Ch.Aahs2" },
+            { cat: "Ensemble", num: 415, msb: 0, lsb: 32, pc: 52, name: "MelChoir" },
+            { cat: "Ensemble", num: 416, msb: 0, lsb: 40, pc: 52, name: "ChoirStr" },
+            { cat: "Ensemble", num: 417, msb: 0, lsb: 0, pc: 53, name: "VoiceOoh" },
+            { cat: "Ensemble", num: 418, msb: 0, lsb: 0, pc: 54, name: "SynVoice" },
+            { cat: "Ensemble", num: 419, msb: 0, lsb: 40, pc: 54, name: "SynVox2" },
+            { cat: "Ensemble", num: 420, msb: 0, lsb: 41, pc: 54, name: "Choral" },
+            { cat: "Ensemble", num: 421, msb: 0, lsb: 64, pc: 54, name: "AnaVoice" },
+            { cat: "Ensemble", num: 422, msb: 0, lsb: 0, pc: 55, name: "Orch.Hit" },
+            { cat: "Ensemble", num: 423, msb: 0, lsb: 35, pc: 55, name: "OrchHit2" },
+            { cat: "Ensemble", num: 424, msb: 0, lsb: 64, pc: 55, name: "Impact" },
+            { cat: "Brass", num: 425, msb: 0, lsb: 0, pc: 56, name: "Trumpet" },
+            { cat: "Brass", num: 426, msb: 0, lsb: 16, pc: 56, name: "Trumpet2" },
+            { cat: "Brass", num: 427, msb: 0, lsb: 17, pc: 56, name: "BriteTrp" },
+            { cat: "Brass", num: 428, msb: 0, lsb: 32, pc: 56, name: "WarmTrp" },
+            { cat: "Brass", num: 429, msb: 0, lsb: 0, pc: 57, name: "Trombone" },
+            { cat: "Brass", num: 430, msb: 0, lsb: 18, pc: 57, name: "Trmbone2" },
+            { cat: "Brass", num: 431, msb: 0, lsb: 0, pc: 58, name: "Tuba" },
+            { cat: "Brass", num: 432, msb: 0, lsb: 16, pc: 58, name: "Tuba 2" },
+            { cat: "Brass", num: 433, msb: 0, lsb: 0, pc: 59, name: "Mute.Trp" },
+            { cat: "Brass", num: 434, msb: 0, lsb: 0, pc: 60, name: "Fr.Horn" },
+            { cat: "Brass", num: 435, msb: 0, lsb: 6, pc: 60, name: "FrHrSolo" },
+            { cat: "Brass", num: 436, msb: 0, lsb: 32, pc: 60, name: "FrHorn2" },
+            { cat: "Brass", num: 437, msb: 0, lsb: 37, pc: 60, name: "HornOrch" },
+            { cat: "Brass", num: 438, msb: 0, lsb: 0, pc: 61, name: "BrasSect" },
+            { cat: "Brass", num: 439, msb: 0, lsb: 35, pc: 61, name: "Tp&TbSec" },
+            { cat: "Brass", num: 440, msb: 0, lsb: 40, pc: 61, name: "BrssSec2" },
+            { cat: "Brass", num: 441, msb: 0, lsb: 41, pc: 61, name: "HiBrass" },
+            { cat: "Brass", num: 442, msb: 0, lsb: 42, pc: 61, name: "MelloBrs" },
+            { cat: "Brass", num: 443, msb: 0, lsb: 0, pc: 62, name: "SynBras1" },
+            { cat: "Brass", num: 444, msb: 0, lsb: 12, pc: 62, name: "QuackBr" },
+            { cat: "Brass", num: 445, msb: 0, lsb: 20, pc: 62, name: "RezSynBr" },
+            { cat: "Brass", num: 446, msb: 0, lsb: 24, pc: 62, name: "PolyBrss" },
+            { cat: "Brass", num: 447, msb: 0, lsb: 27, pc: 62, name: "SynBras3" },
+            { cat: "Brass", num: 448, msb: 0, lsb: 32, pc: 62, name: "JumpBrss" },
+            { cat: "Brass", num: 449, msb: 0, lsb: 45, pc: 62, name: "AnaVelBr" },
+            { cat: "Brass", num: 450, msb: 0, lsb: 64, pc: 62, name: "AnaBrss1" },
+            { cat: "Brass", num: 451, msb: 0, lsb: 0, pc: 63, name: "SynBras2" },
+            { cat: "Brass", num: 452, msb: 0, lsb: 18, pc: 63, name: "Soft Brs" },
+            { cat: "Brass", num: 453, msb: 0, lsb: 40, pc: 63, name: "SynBrss4" },
+            { cat: "Brass", num: 454, msb: 0, lsb: 41, pc: 63, name: "ChoirBrs" },
+            { cat: "Brass", num: 455, msb: 0, lsb: 45, pc: 63, name: "VelBrss2" },
+            { cat: "Brass", num: 456, msb: 0, lsb: 64, pc: 63, name: "AnaBrss2" },
+            { cat: "Reed", num: 457, msb: 0, lsb: 0, pc: 64, name: "SprnoSax" },
+            { cat: "Reed", num: 458, msb: 0, lsb: 0, pc: 65, name: "Alto Sax" },
+            { cat: "Reed", num: 459, msb: 0, lsb: 40, pc: 65, name: "Sax Sect" },
+            { cat: "Reed", num: 460, msb: 0, lsb: 43, pc: 65, name: "HyprAlto" },
+            { cat: "Reed", num: 461, msb: 0, lsb: 0, pc: 66, name: "TenorSax" },
+            { cat: "Reed", num: 462, msb: 0, lsb: 40, pc: 66, name: "BrthTnSx" },
+            { cat: "Reed", num: 463, msb: 0, lsb: 41, pc: 66, name: "SoftTenr" },
+            { cat: "Reed", num: 464, msb: 0, lsb: 64, pc: 66, name: "TnrSax 2" },
+            { cat: "Reed", num: 465, msb: 0, lsb: 0, pc: 67, name: "Bari.Sax" },
+            { cat: "Reed", num: 466, msb: 0, lsb: 0, pc: 68, name: "Oboe" },
+            { cat: "Reed", num: 467, msb: 0, lsb: 0, pc: 69, name: "Eng.Horn" },
+            { cat: "Reed", num: 468, msb: 0, lsb: 0, pc: 70, name: "Bassoon" },
+            { cat: "Reed", num: 469, msb: 0, lsb: 0, pc: 71, name: "Clarinet" },
+            { cat: "Pipe", num: 470, msb: 0, lsb: 0, pc: 72, name: "Piccolo" },
+            { cat: "Pipe", num: 471, msb: 0, lsb: 0, pc: 73, name: "Flute" },
+            { cat: "Pipe", num: 472, msb: 0, lsb: 0, pc: 74, name: "Recorder" },
+            { cat: "Pipe", num: 473, msb: 0, lsb: 0, pc: 75, name: "PanFlute" },
+            { cat: "Pipe", num: 474, msb: 0, lsb: 0, pc: 76, name: "Bottle" },
+            { cat: "Pipe", num: 475, msb: 0, lsb: 0, pc: 77, name: "Shakhchi" },
+            { cat: "Pipe", num: 476, msb: 0, lsb: 0, pc: 78, name: "Whistle" },
+            { cat: "Pipe", num: 477, msb: 0, lsb: 0, pc: 79, name: "Ocarina" },
+            { cat: "Synth Lead", num: 478, msb: 0, lsb: 0, pc: 80, name: "SquareLd" },
+            { cat: "Synth Lead", num: 479, msb: 0, lsb: 6, pc: 80, name: "Square 2" },
+            { cat: "Synth Lead", num: 480, msb: 0, lsb: 8, pc: 80, name: "LMSquare" },
+            { cat: "Synth Lead", num: 481, msb: 0, lsb: 18, pc: 80, name: "Hollow" },
+            { cat: "Synth Lead", num: 482, msb: 0, lsb: 19, pc: 80, name: "Shmoog" },
+            { cat: "Synth Lead", num: 483, msb: 0, lsb: 64, pc: 80, name: "Mellow" },
+            { cat: "Synth Lead", num: 484, msb: 0, lsb: 65, pc: 80, name: "SoloSine" },
+            { cat: "Synth Lead", num: 485, msb: 0, lsb: 66, pc: 80, name: "SineLead" },
+            { cat: "Synth Lead", num: 486, msb: 0, lsb: 0, pc: 81, name: "Saw.Lead" },
+            { cat: "Synth Lead", num: 487, msb: 0, lsb: 6, pc: 81, name: "Saw 2" },
+            { cat: "Synth Lead", num: 488, msb: 0, lsb: 8, pc: 81, name: "ThickSaw" },
+            { cat: "Synth Lead", num: 489, msb: 0, lsb: 18, pc: 81, name: "DynaSaw" },
+            { cat: "Synth Lead", num: 490, msb: 0, lsb: 19, pc: 81, name: "DigiSaw" },
+            { cat: "Synth Lead", num: 491, msb: 0, lsb: 20, pc: 81, name: "Big Lead" },
+            { cat: "Synth Lead", num: 492, msb: 0, lsb: 24, pc: 81, name: "HeavySyn" },
+            { cat: "Synth Lead", num: 493, msb: 0, lsb: 25, pc: 81, name: "WaspySyn" },
+            { cat: "Synth Lead", num: 494, msb: 0, lsb: 40, pc: 81, name: "PulseSaw" },
+            { cat: "Synth Lead", num: 495, msb: 0, lsb: 41, pc: 81, name: "Dr. Lead" },
+            { cat: "Synth Lead", num: 496, msb: 0, lsb: 45, pc: 81, name: "VeloLead" },
+            { cat: "Synth Lead", num: 497, msb: 0, lsb: 96, pc: 81, name: "Seq Ana" },
+            { cat: "Synth Lead", num: 498, msb: 0, lsb: 0, pc: 82, name: "CaliopLd" },
+            { cat: "Synth Lead", num: 499, msb: 0, lsb: 65, pc: 82, name: "Pure Pad" },
+            { cat: "Synth Lead", num: 500, msb: 0, lsb: 0, pc: 83, name: "Chiff Ld" },
+            { cat: "Synth Lead", num: 501, msb: 0, lsb: 64, pc: 83, name: "Rubby" },
+            { cat: "Synth Lead", num: 502, msb: 0, lsb: 0, pc: 84, name: "CharanLd" },
+            { cat: "Synth Lead", num: 503, msb: 0, lsb: 64, pc: 84, name: "DistLead" },
+            { cat: "Synth Lead", num: 504, msb: 0, lsb: 65, pc: 84, name: "WireLead" },
+            { cat: "Synth Lead", num: 505, msb: 0, lsb: 0, pc: 85, name: "Voice Ld" },
+            { cat: "Synth Lead", num: 506, msb: 0, lsb: 24, pc: 85, name: "SynthAah" },
+            { cat: "Synth Lead", num: 507, msb: 0, lsb: 64, pc: 85, name: "VoxLead" },
+            { cat: "Synth Lead", num: 508, msb: 0, lsb: 0, pc: 86, name: "Fifth Ld" },
+            { cat: "Synth Lead", num: 509, msb: 0, lsb: 35, pc: 86, name: "Big Five" },
+            { cat: "Synth Lead", num: 510, msb: 0, lsb: 0, pc: 87, name: "Bass &Ld" },
+            { cat: "Synth Lead", num: 511, msb: 0, lsb: 16, pc: 87, name: "Big&Low" },
+            { cat: "Synth Lead", num: 512, msb: 0, lsb: 64, pc: 87, name: "Fat&Prky" },
+            { cat: "Synth Lead", num: 513, msb: 0, lsb: 65, pc: 87, name: "SoftWurl" },
+            { cat: "Synth Pad", num: 514, msb: 0, lsb: 0, pc: 88, name: "NewAgePd" },
+            { cat: "Synth Pad", num: 515, msb: 0, lsb: 64, pc: 88, name: "Fantasy2" },
+            { cat: "Synth Pad", num: 516, msb: 0, lsb: 0, pc: 89, name: "Warm Pad" },
+            { cat: "Synth Pad", num: 517, msb: 0, lsb: 16, pc: 89, name: "ThickPad" },
+            { cat: "Synth Pad", num: 518, msb: 0, lsb: 17, pc: 89, name: "Soft Pad" },
+            { cat: "Synth Pad", num: 519, msb: 0, lsb: 18, pc: 89, name: "SinePad" },
+            { cat: "Synth Pad", num: 520, msb: 0, lsb: 64, pc: 89, name: "Horn Pad" },
+            { cat: "Synth Pad", num: 521, msb: 0, lsb: 65, pc: 89, name: "RotarStr" },
+            { cat: "Synth Pad", num: 522, msb: 0, lsb: 0, pc: 90, name: "PolySyPd" },
+            { cat: "Synth Pad", num: 523, msb: 0, lsb: 64, pc: 90, name: "PolyPd80" },
+            { cat: "Synth Pad", num: 524, msb: 0, lsb: 65, pc: 90, name: "ClickPad" },
+            { cat: "Synth Pad", num: 525, msb: 0, lsb: 66, pc: 90, name: "Ana Pad" },
+            { cat: "Synth Pad", num: 526, msb: 0, lsb: 67, pc: 90, name: "SquarPad" },
+            { cat: "Synth Pad", num: 527, msb: 0, lsb: 0, pc: 91, name: "ChoirPad" },
+            { cat: "Synth Pad", num: 528, msb: 0, lsb: 64, pc: 91, name: "Heaven2" },
+            { cat: "Synth Pad", num: 529, msb: 0, lsb: 66, pc: 91, name: "Itopia" },
+            { cat: "Synth Pad", num: 530, msb: 0, lsb: 67, pc: 91, name: "CC Pad" },
+            { cat: "Synth Pad", num: 531, msb: 0, lsb: 0, pc: 92, name: "BowedPad" },
+            { cat: "Synth Pad", num: 532, msb: 0, lsb: 64, pc: 92, name: "Glacier" },
+            { cat: "Synth Pad", num: 533, msb: 0, lsb: 65, pc: 92, name: "GlassPad" },
+            { cat: "Synth Pad", num: 534, msb: 0, lsb: 0, pc: 93, name: "MetalPad" },
+            { cat: "Synth Pad", num: 535, msb: 0, lsb: 64, pc: 93, name: "Tine Pad" },
+            { cat: "Synth Pad", num: 536, msb: 0, lsb: 65, pc: 93, name: "Pan Pad" },
+            { cat: "Synth Pad", num: 537, msb: 0, lsb: 0, pc: 94, name: "Halo Pad" },
+            { cat: "Synth Pad", num: 538, msb: 0, lsb: 0, pc: 95, name: "SweepPad" },
+            { cat: "Synth Pad", num: 539, msb: 0, lsb: 20, pc: 95, name: "Shwimmer" },
+            { cat: "Synth Pad", num: 540, msb: 0, lsb: 27, pc: 95, name: "Converge" },
+            { cat: "Synth Pad", num: 541, msb: 0, lsb: 64, pc: 95, name: "PolarPad" },
+            { cat: "Synth Pad", num: 542, msb: 0, lsb: 66, pc: 95, name: "Celstial" },
+            { cat: "Synth Effects", num: 543, msb: 0, lsb: 0, pc: 96, name: "Rain" },
+            { cat: "Synth Effects", num: 544, msb: 0, lsb: 45, pc: 96, name: "ClaviPad" },
+            { cat: "Synth Effects", num: 545, msb: 0, lsb: 64, pc: 96, name: "HrmoRain" },
+            { cat: "Synth Effects", num: 546, msb: 0, lsb: 65, pc: 96, name: "AfrcnWnd" },
+            { cat: "Synth Effects", num: 547, msb: 0, lsb: 66, pc: 96, name: "Caribean" },
+            { cat: "Synth Effects", num: 548, msb: 0, lsb: 0, pc: 97, name: "SoundTrk" },
+            { cat: "Synth Effects", num: 549, msb: 0, lsb: 27, pc: 97, name: "Prologue" },
+            { cat: "Synth Effects", num: 550, msb: 0, lsb: 64, pc: 97, name: "Ancestrl" },
+            { cat: "Synth Effects", num: 551, msb: 0, lsb: 0, pc: 98, name: "Crystal" },
+            { cat: "Synth Effects", num: 552, msb: 0, lsb: 12, pc: 98, name: "SynDrCmp" },
+            { cat: "Synth Effects", num: 553, msb: 0, lsb: 14, pc: 98, name: "Popcorn" },
+            { cat: "Synth Effects", num: 554, msb: 0, lsb: 18, pc: 98, name: "TinyBell" },
+            { cat: "Synth Effects", num: 555, msb: 0, lsb: 35, pc: 98, name: "RndGlock" },
+            { cat: "Synth Effects", num: 556, msb: 0, lsb: 40, pc: 98, name: "GlockChi" },
+            { cat: "Synth Effects", num: 557, msb: 0, lsb: 41, pc: 98, name: "ClearBel" },
+            { cat: "Synth Effects", num: 558, msb: 0, lsb: 42, pc: 98, name: "ChorBell" },
+            { cat: "Synth Effects", num: 559, msb: 0, lsb: 64, pc: 98, name: "SynMalet" },
+            { cat: "Synth Effects", num: 560, msb: 0, lsb: 65, pc: 98, name: "SftCryst" },
+            { cat: "Synth Effects", num: 561, msb: 0, lsb: 66, pc: 98, name: "LoudGlok" },
+            { cat: "Synth Effects", num: 562, msb: 0, lsb: 67, pc: 98, name: "XmasBell" },
+            { cat: "Synth Effects", num: 563, msb: 0, lsb: 68, pc: 98, name: "VibeBell" },
+            { cat: "Synth Effects", num: 564, msb: 0, lsb: 69, pc: 98, name: "DigiBell" },
+            { cat: "Synth Effects", num: 565, msb: 0, lsb: 70, pc: 98, name: "AirBells" },
+            { cat: "Synth Effects", num: 566, msb: 0, lsb: 71, pc: 98, name: "BellHarp" },
+            { cat: "Synth Effects", num: 567, msb: 0, lsb: 72, pc: 98, name: "Gamelmba" },
+            { cat: "Synth Effects", num: 568, msb: 0, lsb: 0, pc: 99, name: "Atmosphr" },
+            { cat: "Synth Effects", num: 569, msb: 0, lsb: 18, pc: 99, name: "WarmAtms" },
+            { cat: "Synth Effects", num: 570, msb: 0, lsb: 19, pc: 99, name: "HollwRls" },
+            { cat: "Synth Effects", num: 571, msb: 0, lsb: 40, pc: 99, name: "NylonEP" },
+            { cat: "Synth Effects", num: 572, msb: 0, lsb: 64, pc: 99, name: "NylnHarp" },
+            { cat: "Synth Effects", num: 573, msb: 0, lsb: 65, pc: 99, name: "Harp Vox" },
+            { cat: "Synth Effects", num: 574, msb: 0, lsb: 66, pc: 99, name: "AtmosPad" },
+            { cat: "Synth Effects", num: 575, msb: 0, lsb: 67, pc: 99, name: "Planet" },
+            { cat: "Synth Effects", num: 576, msb: 0, lsb: 0, pc: 100, name: "Bright" },
+            { cat: "Synth Effects", num: 577, msb: 0, lsb: 64, pc: 100, name: "FantaBel" },
+            { cat: "Synth Effects", num: 578, msb: 0, lsb: 96, pc: 100, name: "Smokey" },
+            { cat: "Synth Effects", num: 579, msb: 0, lsb: 0, pc: 101, name: "Goblins" },
+            { cat: "Synth Effects", num: 580, msb: 0, lsb: 64, pc: 101, name: "GobSyn" },
+            { cat: "Synth Effects", num: 581, msb: 0, lsb: 65, pc: 101, name: "50sSciFi" },
+            { cat: "Synth Effects", num: 582, msb: 0, lsb: 66, pc: 101, name: "Ring Pad" },
+            { cat: "Synth Effects", num: 583, msb: 0, lsb: 67, pc: 101, name: "Ritual" },
+            { cat: "Synth Effects", num: 584, msb: 0, lsb: 68, pc: 101, name: "ToHeaven" },
+            { cat: "Synth Effects", num: 585, msb: 0, lsb: 70, pc: 101, name: "Night" },
+            { cat: "Synth Effects", num: 586, msb: 0, lsb: 71, pc: 101, name: "Glisten" },
+            { cat: "Synth Effects", num: 587, msb: 0, lsb: 96, pc: 101, name: "BelChoir" },
+            { cat: "Synth Effects", num: 588, msb: 0, lsb: 0, pc: 102, name: "Echoes" },
+            { cat: "Synth Effects", num: 589, msb: 0, lsb: 8, pc: 102, name: "EchoPad2" },
+            { cat: "Synth Effects", num: 590, msb: 0, lsb: 14, pc: 102, name: "Echo Pan" },
+            { cat: "Synth Effects", num: 591, msb: 0, lsb: 64, pc: 102, name: "EchoBell" },
+            { cat: "Synth Effects", num: 592, msb: 0, lsb: 65, pc: 102, name: "Big Pan" },
+            { cat: "Synth Effects", num: 593, msb: 0, lsb: 66, pc: 102, name: "SynPiano" },
+            { cat: "Synth Effects", num: 594, msb: 0, lsb: 67, pc: 102, name: "Creation" },
+            { cat: "Synth Effects", num: 595, msb: 0, lsb: 68, pc: 102, name: "Stardust" },
+            { cat: "Synth Effects", num: 596, msb: 0, lsb: 69, pc: 102, name: "Reso Pan" },
+            { cat: "Synth Effects", num: 597, msb: 0, lsb: 0, pc: 103, name: "Sci-Fi" },
+            { cat: "Synth Effects", num: 598, msb: 0, lsb: 64, pc: 103, name: "Starz" },
+            { cat: "Ethnic", num: 599, msb: 0, lsb: 0, pc: 104, name: "Sitar" },
+            { cat: "Ethnic", num: 600, msb: 0, lsb: 32, pc: 104, name: "DetSitar" },
+            { cat: "Ethnic", num: 601, msb: 0, lsb: 35, pc: 104, name: "Sitar 2" },
+            { cat: "Ethnic", num: 602, msb: 0, lsb: 96, pc: 104, name: "Tambra" },
+            { cat: "Ethnic", num: 603, msb: 0, lsb: 97, pc: 104, name: "Tamboura" },
+            { cat: "Ethnic", num: 604, msb: 0, lsb: 0, pc: 105, name: "Banjo" },
+            { cat: "Ethnic", num: 605, msb: 0, lsb: 28, pc: 105, name: "MuteBnjo" },
+            { cat: "Ethnic", num: 606, msb: 0, lsb: 96, pc: 105, name: "Rabab" },
+            { cat: "Ethnic", num: 607, msb: 0, lsb: 97, pc: 105, name: "Gopichnt" },
+            { cat: "Ethnic", num: 608, msb: 0, lsb: 98, pc: 105, name: "Oud" },
+            { cat: "Ethnic", num: 609, msb: 0, lsb: 0, pc: 106, name: "Shamisen" },
+            { cat: "Ethnic", num: 610, msb: 0, lsb: 0, pc: 107, name: "Koto" },
+            { cat: "Ethnic", num: 611, msb: 0, lsb: 96, pc: 107, name: "T. Koto" },
+            { cat: "Ethnic", num: 612, msb: 0, lsb: 97, pc: 107, name: "Kanoon" },
+            { cat: "Ethnic", num: 613, msb: 0, lsb: 0, pc: 108, name: "Kalimba" },
+            { cat: "Ethnic", num: 614, msb: 0, lsb: 0, pc: 109, name: "Bagpipe" },
+            { cat: "Ethnic", num: 615, msb: 0, lsb: 0, pc: 110, name: "Fiddle" },
+            { cat: "Ethnic", num: 616, msb: 0, lsb: 0, pc: 111, name: "Shanai" },
+            { cat: "Ethnic", num: 617, msb: 0, lsb: 64, pc: 111, name: "Shanai2" },
+            { cat: "Ethnic", num: 618, msb: 0, lsb: 96, pc: 111, name: "Pungi" },
+            { cat: "Ethnic", num: 619, msb: 0, lsb: 97, pc: 111, name: "Hichriki" },
+            { cat: "Percussive", num: 620, msb: 0, lsb: 0, pc: 112, name: "TnklBell" },
+            { cat: "Percussive", num: 621, msb: 0, lsb: 96, pc: 112, name: "Bonang" },
+            { cat: "Percussive", num: 622, msb: 0, lsb: 97, pc: 112, name: "Gender" },
+            { cat: "Percussive", num: 623, msb: 0, lsb: 98, pc: 112, name: "Gamelan" },
+            { cat: "Percussive", num: 624, msb: 0, lsb: 99, pc: 112, name: "S.Gamlan" },
+            { cat: "Percussive", num: 625, msb: 0, lsb: 100, pc: 112, name: "Rama Cym" },
+            { cat: "Percussive", num: 626, msb: 0, lsb: 101, pc: 112, name: "AsianBel" },
+            { cat: "Percussive", num: 627, msb: 0, lsb: 0, pc: 113, name: "Agogo" },
+            { cat: "Percussive", num: 628, msb: 0, lsb: 0, pc: 114, name: "SteelDrm" },
+            { cat: "Percussive", num: 629, msb: 0, lsb: 97, pc: 114, name: "GlasPerc" },
+            { cat: "Percussive", num: 630, msb: 0, lsb: 98, pc: 114, name: "ThaiBell" },
+            { cat: "Percussive", num: 631, msb: 0, lsb: 0, pc: 115, name: "WoodBlok" },
+            { cat: "Percussive", num: 632, msb: 0, lsb: 96, pc: 115, name: "Castanet" },
+            { cat: "Percussive", num: 633, msb: 0, lsb: 0, pc: 116, name: "TaikoDrm" },
+            { cat: "Percussive", num: 634, msb: 0, lsb: 96, pc: 116, name: "Gr.Cassa" },
+            { cat: "Percussive", num: 635, msb: 0, lsb: 0, pc: 117, name: "MelodTom" },
+            { cat: "Percussive", num: 636, msb: 0, lsb: 64, pc: 117, name: "Mel Tom2" },
+            { cat: "Percussive", num: 637, msb: 0, lsb: 65, pc: 117, name: "Real Tom" },
+            { cat: "Percussive", num: 638, msb: 0, lsb: 66, pc: 117, name: "Rock Tom" },
+            { cat: "Percussive", num: 639, msb: 0, lsb: 0, pc: 118, name: "Syn.Drum" },
+            { cat: "Percussive", num: 640, msb: 0, lsb: 64, pc: 118, name: "Ana Tom" },
+            { cat: "Percussive", num: 641, msb: 0, lsb: 65, pc: 118, name: "ElecPerc" },
+            { cat: "Percussive", num: 642, msb: 0, lsb: 0, pc: 119, name: "RevCymbl" },
+            { cat: "Sound Effects", num: 643, msb: 0, lsb: 0, pc: 120, name: "FretNoiz" },
+            { cat: "Sound Effects", num: 644, msb: 0, lsb: 0, pc: 121, name: "BrthNoiz" },
+            { cat: "Sound Effects", num: 645, msb: 0, lsb: 0, pc: 122, name: "Seashore" },
+            { cat: "Sound Effects", num: 646, msb: 0, lsb: 0, pc: 123, name: "Tweet" },
+            { cat: "Sound Effects", num: 647, msb: 0, lsb: 0, pc: 124, name: "Telphone" },
+            { cat: "Sound Effects", num: 648, msb: 0, lsb: 0, pc: 125, name: "Helicptr" },
+            { cat: "Sound Effects", num: 649, msb: 0, lsb: 0, pc: 126, name: "Applause" },
+            { cat: "Sound Effects", num: 650, msb: 0, lsb: 0, pc: 127, name: "Gunshot" },
+            { cat: "SFX", num: 651, msb: 64, lsb: 0, pc: 0, name: "CuttngNz" },
+            { cat: "SFX", num: 652, msb: 64, lsb: 0, pc: 1, name: "CttngNz2" },
+            { cat: "SFX", num: 653, msb: 64, lsb: 0, pc: 3, name: "Str Slap" },
+            { cat: "SFX", num: 654, msb: 64, lsb: 0, pc: 16, name: "Fl.KClik" },
+            { cat: "SFX", num: 655, msb: 64, lsb: 0, pc: 32, name: "Rain" },
+            { cat: "SFX", num: 656, msb: 64, lsb: 0, pc: 33, name: "Thunder" },
+            { cat: "SFX", num: 657, msb: 64, lsb: 0, pc: 34, name: "Wind" },
+            { cat: "SFX", num: 658, msb: 64, lsb: 0, pc: 35, name: "Stream" },
+            { cat: "SFX", num: 659, msb: 64, lsb: 0, pc: 36, name: "Bubble" },
+            { cat: "SFX", num: 660, msb: 64, lsb: 0, pc: 37, name: "Feed" },
+            { cat: "SFX", num: 661, msb: 64, lsb: 0, pc: 48, name: "Dog" },
+            { cat: "SFX", num: 662, msb: 64, lsb: 0, pc: 49, name: "Horse" },
+            { cat: "SFX", num: 663, msb: 64, lsb: 0, pc: 50, name: "Bird 2" },
+            { cat: "SFX", num: 664, msb: 64, lsb: 0, pc: 54, name: "Ghost" },
+            { cat: "SFX", num: 665, msb: 64, lsb: 0, pc: 55, name: "Maou" },
+            { cat: "SFX", num: 666, msb: 64, lsb: 0, pc: 64, name: "Tel.Dial" },
+            { cat: "SFX", num: 667, msb: 64, lsb: 0, pc: 65, name: "DoorSqek" },
+            { cat: "SFX", num: 668, msb: 64, lsb: 0, pc: 66, name: "Door Slam" },
+            { cat: "SFX", num: 669, msb: 64, lsb: 0, pc: 67, name: "Scratch" },
+            { cat: "SFX", num: 670, msb: 64, lsb: 0, pc: 68, name: "Scratch 2" },
+            { cat: "SFX", num: 671, msb: 64, lsb: 0, pc: 69, name: "WindChm" },
+            { cat: "SFX", num: 672, msb: 64, lsb: 0, pc: 70, name: "Telphon2" },
+            { cat: "SFX", num: 673, msb: 64, lsb: 0, pc: 80, name: "CarEngin" },
+            { cat: "SFX", num: 674, msb: 64, lsb: 0, pc: 81, name: "Car Stop" },
+            { cat: "SFX", num: 675, msb: 64, lsb: 0, pc: 82, name: "Car Pass" },
+            { cat: "SFX", num: 676, msb: 64, lsb: 0, pc: 83, name: "CarCrash" },
+            { cat: "SFX", num: 677, msb: 64, lsb: 0, pc: 84, name: "Siren" },
+            { cat: "SFX", num: 678, msb: 64, lsb: 0, pc: 85, name: "Train" },
+            { cat: "SFX", num: 679, msb: 64, lsb: 0, pc: 86, name: "Jetplane" },
+            { cat: "SFX", num: 680, msb: 64, lsb: 0, pc: 87, name: "Starship" },
+            { cat: "SFX", num: 681, msb: 64, lsb: 0, pc: 88, name: "Burst" },
+            { cat: "SFX", num: 682, msb: 64, lsb: 0, pc: 89, name: "Coaster" },
+            { cat: "SFX", num: 683, msb: 64, lsb: 0, pc: 90, name: "SbMarine" },
+            { cat: "SFX", num: 684, msb: 64, lsb: 0, pc: 96, name: "Laughing" },
+            { cat: "SFX", num: 685, msb: 64, lsb: 0, pc: 97, name: "Scream" },
+            { cat: "SFX", num: 686, msb: 64, lsb: 0, pc: 98, name: "Punch" },
+            { cat: "SFX", num: 687, msb: 64, lsb: 0, pc: 99, name: "Heart" },
+            { cat: "SFX", num: 688, msb: 64, lsb: 0, pc: 100, name: "FootStep" },
+            { cat: "SFX", num: 689, msb: 64, lsb: 0, pc: 112, name: "MchinGun" },
+            { cat: "SFX", num: 690, msb: 64, lsb: 0, pc: 113, name: "LaserGun" },
+            { cat: "SFX", num: 691, msb: 64, lsb: 0, pc: 114, name: "Xplosion" },
+            { cat: "SFX", num: 692, msb: 64, lsb: 0, pc: 115, name: "FireWork" }
+        ];
         let midiAccess = null; let selectedOutput = null; let currentCategory = 'All';
         window.addEventListener('load', () => { initMIDI(); generateCategories(); renderGrid(); });
         function generateCategories() {
@@ -751,30 +799,68 @@
             if (element) element.classList.add('active'); else document.querySelector('.category-btn').classList.add('active');
             document.getElementById('search-bar').value = ''; renderGrid();
         }
-        function renderGrid(filteredData = null) {
-            const grid = document.getElementById('voice-grid'); grid.innerHTML = '';
-            const favorites = JSON.parse(localStorage.getItem('psr530_favs')) || [];
-            let dataToRender = filteredData;
-            if (!dataToRender) {
-                if (currentCategory === 'Favorites') dataToRender = voiceData.filter(v => favorites.includes(v.num));
-                else if (currentCategory === 'All') dataToRender = voiceData;
-                else dataToRender = voiceData.filter(v => v.cat === currentCategory);
-            }
-            dataToRender.forEach(voice => {
-                const card = document.createElement('div'); card.className = 'voice-card';
-                card.onclick = (e) => { if (e.target.classList.contains('fav-star')) return; sendMIDIProgramChange(voice.msb, voice.lsb, voice.pc); document.querySelectorAll('.voice-card').forEach(c => c.classList.remove('selected')); card.classList.add('selected'); };
-                const isFav = favorites.includes(voice.num); const starSymbol = isFav ? '&starf;' : '&star;';
-                card.innerHTML = '<div><span class="fav-star" onclick="toggleFavorite(' + voice.num + ', this)" style="position: absolute; top: 5px; right: 10px; font-size: 1.3rem; color: var(--primary-color); cursor: pointer;">' + starSymbol + '</span><div class="voice-num">#' + voice.num.toString().padStart(3, "0") + '</div><div class="voice-name">' + voice.name + '</div><div class="voice-meta" style="font-family:monospace;">M:' + voice.msb + ' L:' + voice.lsb + ' P:' + voice.pc + '</div></div>';
-                grid.appendChild(card);
-            });
-        }
-        function handleSearch() {
-            const query = document.getElementById('search-bar').value.toLowerCase(); document.querySelectorAll('.category-btn').forEach(btn => btn.classList.remove('active'));
-            const favorites = JSON.parse(localStorage.getItem('psr530_favs')) || [];
-            const searchPool = (currentCategory === 'Favorites') ? voiceData.filter(v => favorites.includes(v.num)) : voiceData;
-            const filtered = searchPool.filter(voice => voice.name.toLowerCase().includes(query) || voice.num.toString().includes(query));
-            renderGrid(filtered);
-        }
+        function renderGrid(filteredData = null) {
+            const grid = document.getElementById('voice-grid');
+            grid.innerHTML = '';
+            
+            const favorites = JSON.parse(localStorage.getItem('psr530_favs')) || [];
+            let dataToRender = filteredData;
+
+            // Determine data context to render based on active sidebar category
+            if (!dataToRender) {
+                if (currentCategory === 'Favorites') {
+                    dataToRender = voiceData.filter(v => favorites.includes(v.num));
+                } else if (currentCategory === 'All') {
+                    dataToRender = voiceData;
+                } else {
+                    dataToRender = voiceData.filter(v => v.cat === currentCategory);
+                }
+            }
+
+            dataToRender.forEach(voice => {
+                const card = document.createElement('div');
+                card.className = 'voice-card';
+                
+                // Route parameters on card click interaction
+                card.onclick = (e) => {
+                    if (e.target.classList.contains('fav-star')) return;
+                    sendMIDIProgramChange(voice.msb, voice.lsb, voice.pc);
+                    document.querySelectorAll('.voice-card').forEach(c => c.classList.remove('selected'));
+                    card.classList.add('selected');
+                };
+
+                const isFav = favorites.includes(voice.num);
+                const starSymbol = isFav ? '&starf;' : '&star;';
+
+                card.innerHTML = `
+                    <div>
+                        <span class="fav-star" onclick="toggleFavorite(${voice.num}, this)" style="position: absolute; top: 5px; right: 10px; font-size: 1.3rem; color: var(--primary-color); cursor: pointer;">${starSymbol}</span>
+                        <div class="voice-num">#${voice.num.toString().padStart(3, '0')}</div>
+                        <div class="voice-name">${voice.name}</div>
+                        <div class="voice-meta">M:${voice.msb} L:${voice.lsb} P:${voice.pc}</div>
+                    </div>
+                `;
+                grid.appendChild(card);
+            });
+        }
+
+        function handleSearch() {
+            const query = document.getElementById('search-bar').value.toLowerCase();
+            document.querySelectorAll('.category-btn').forEach(btn => btn.classList.remove('active'));
+            
+            const favorites = JSON.parse(localStorage.getItem('psr530_favs')) || [];
+            
+            // Isolate search pools cleanly depending on whether Favorites or an absolute index is active
+            const searchPool = (currentCategory === 'Favorites') 
+                ? voiceData.filter(v => favorites.includes(v.num)) 
+                : voiceData;
+
+            const filtered = searchPool.filter(voice => 
+                voice.name.toLowerCase().includes(query) || 
+                voice.num.toString().includes(query)
+            );
+            renderGrid(filtered);
+        }
         window.toggleFavorite = function(voiceNum, element) {
             let favorites = JSON.parse(localStorage.getItem('psr530_favs')) || [];
             if (favorites.includes(voiceNum)) { favorites = favorites.filter(num => num !== voiceNum); element.innerHTML = '&star;'; } else { favorites.push(voiceNum); element.innerHTML = '&starf;'; }
@@ -795,11 +881,163 @@
         }
         function selectMIDIOutput() { const select = document.getElementById('midi-out'); if (midiAccess && select.value) selectedOutput = midiAccess.outputs.get(select.value); }
         document.getElementById('midi-out').addEventListener('change', selectMIDIOutput);
-        function sendMIDIProgramChange(msb, lsb, program) {
-            if (!selectedOutput) return;
-            const channel = 0; const ccCommand = 0xB0 | channel; const pcCommand = 0xC0 | channel;
-            selectedOutput.send([ccCommand, 0, msb]); selectedOutput.send([ccCommand, 32, lsb]); selectedOutput.send([pcCommand, program]);
-        }
+
+        function sendMIDIProgramChange(msb, lsb, program) {
+            const logContainer = document.getElementById('monitor-log');
+            const streamBox = document.getElementById('monitor-log-stream');
+
+            if (!selectedOutput) {
+                if (logContainer) {
+                    logContainer.innerHTML = `<span style="color: #ff4a4a; font-weight: bold;">[ERROR] Transmission Stopped: No active port selected in the top dropdown menu.</span>`;
+                }
+                return;
+            }
+
+            // Extract the user-selected destination channel index from your header dropdown menu
+            const channelSelect = document.getElementById('midi-channel');
+            const channel = channelSelect ? parseInt(channelSelect.value, 10) : 0;
+
+            const ccCommand = 0xB0 | channel; 
+            const pcCommand = 0xC0 | channel; 
+
+            // Execute all hardware interactions inside a protected safety container
+            try {
+                // 1. Send Bank Select MSB and LSB values immediately down the wire
+                selectedOutput.send([ccCommand, 0, msb]); 
+                selectedOutput.send([ccCommand, 32, lsb]); 
+
+                // 2. Dispatch the final Program Change byte
+                selectedOutput.send([pcCommand, program]);
+
+                // Compile successful visual telemetry logging for the monitor box
+                const displayChannel = channel + 1;
+                const hexCC = ccCommand.toString(16).toUpperCase();
+                const hexPC = pcCommand.toString(16).toUpperCase();
+                const logLine = `[TX Channel ${displayChannel}] -> Bank MSB: ${msb} (0x${hexCC} 00), LSB: ${lsb} (0x${hexCC} 20), Program: ${program} (0x${hexPC})`;
+                
+                if (logContainer) {
+                    logContainer.innerHTML = logLine;
+                }
+
+            } catch (error) {
+                console.error("Caught a hardware transmission failure:", error);
+                if (logContainer) {
+                    logContainer.innerHTML = `<span style="color: #ff4a4a; font-weight: bold;">[BROWSER BLOCK] ${error.name}: ${error.message}</span>`;
+                }
+            }
+
+            if (streamBox) {
+                streamBox.scrollTop = streamBox.scrollHeight;
+            }
+        }
+
+        window.sendMIDIPanic = function() {
+            if (!selectedOutput) return;
+
+            // Loop through all 16 MIDI channels to flush out stuck tones
+            for (let ch = 0; ch < 16; ch++) {
+                const ccCommand = 0xB0 | ch;
+                
+                // Transmit standard All Notes Off (CC 123) and All Sound Off (CC 120) packets
+                selectedOutput.send([ccCommand, 123, 0]);
+                selectedOutput.send([ccCommand, 120, 0]);
+            }
+
+            // Push a safety log notification straight into your telemetry monitor panel box
+            const logContainer = document.getElementById('monitor-log');
+            if (logContainer) {
+                logContainer.innerHTML = `<span style="color: #ff4a4a; font-weight: bold;">[PANIC ACTIVATE] Broadcasted global All-Notes-Off flush across channels 1-16.</span>`;
+            }
+        };
+
+        // Handles dynamically shifting the anchored monitor block heights out of view
+        window.toggleMonitorVisibility = function() {
+            const monitorBox = document.getElementById('midi-monitor');
+            const streamArea = document.getElementById('monitor-log-stream');
+            const toggleBtn = document.getElementById('monitor-toggle-btn');
+            
+            if (monitorBox && streamArea && toggleBtn) {
+                if (streamArea.style.display === 'none') {
+                    // Fully restore tracking frame sizes
+                    streamArea.style.display = 'block';
+                    monitorBox.style.height = '160px';
+                    toggleBtn.textContent = 'Hide Monitor';
+                    toggleBtn.style.borderColor = '#4a5568';
+                    toggleBtn.style.color = '#fff';
+                } else {
+                    // Collapse framework layout tightly down to just show header panel
+                    streamArea.style.display = 'none';
+                    monitorBox.style.height = '48px';
+                    toggleBtn.textContent = 'Show Monitor';
+                    toggleBtn.style.borderColor = 'var(--primary-color)';
+                    toggleBtn.style.color = 'var(--primary-color)';
+                }
+            }
+        };
+
+        // ========================================================
+        // KEYBOARD ARROW CONTROLS FOR VOICE CARD AUDITIONING
+        // ========================================================
+        window.addEventListener('keydown', (e) => {
+            // Verify arrow keys are being targeted; ignore if typing in the search bar
+            const activeElement = document.activeElement;
+            if (activeElement && activeElement.id === 'search-bar') return;
+            
+            const arrows = ['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'];
+            if (!arrows.includes(e.key)) return;
+            
+            // Prevent standard browser window scrolling behavior while navigating
+            e.preventDefault();
+
+            // Locate all voice cards currently visible on the grid layout screen
+            const visibleCards = Array.from(document.querySelectorAll('.voice-grid .voice-card'));
+            if (visibleCards.length === 0) return;
+
+            // Find the index location of the card currently selected
+            const selectedCard = document.querySelector('.voice-grid .voice-card.selected');
+            let currentIndex = visibleCards.indexOf(selectedCard);
+
+            // Determine grid column counts dynamically to handle vertical leaps safely
+            const gridContainer = document.getElementById('voice-grid');
+            const columns = gridContainer ? window.getComputedStyle(gridContainer).gridTemplateColumns.split(' ').length : 4;
+
+            let targetIndex = currentIndex;
+
+            // Route index calculation adjustments matching specific arrow keys
+            if (e.key === 'ArrowLeft') {
+                if (currentIndex === -1) targetIndex = 0;
+                else if (currentIndex > 0) targetIndex = currentIndex - 1;
+            } else if (e.key === 'ArrowRight') {
+                if (currentIndex === -1) targetIndex = 0;
+                else if (currentIndex < visibleCards.length - 1) targetIndex = currentIndex + 1;
+            } else if (e.key === 'ArrowUp') {
+                if (currentIndex === -1) targetIndex = 0;
+                else if (currentIndex >= columns) targetIndex = currentIndex - columns;
+            } else if (e.key === 'ArrowDown') {
+                if (currentIndex === -1) targetIndex = 0;
+                else if (currentIndex + columns < visibleCards.length) targetIndex = currentIndex + columns;
+            }
+
+            // Execute the card selection swap and trigger instant MIDI transmission if index has changed
+            if (targetIndex !== currentIndex && visibleCards[targetIndex]) {
+                const targetCard = visibleCards[targetIndex];
+                
+                // Track current active category navigation panel bounds
+                const searchContainer = document.querySelector('.search-container');
+                const offsetAdjustment = searchContainer ? searchContainer.offsetHeight : 0;
+                
+                // Smoothly center the highlighted row frame directly in the middle of your active viewport
+                targetCard.scrollIntoView({ 
+                    behavior: 'smooth', 
+                    block: 'center',
+                    inline: 'nearest'
+                });
+                
+                // Simulate a native user click transaction to broadcast the MIDI patch data packets
+                targetCard.click();
+            }
+        });
+
     </script>
 </body>
 </html>
